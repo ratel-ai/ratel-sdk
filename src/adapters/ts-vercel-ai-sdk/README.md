@@ -248,7 +248,7 @@ serve(async ({ input }) => {
 
 A fake is a function of the input or a fixed value. Each call goes in the run response with its
 mode. Outside a run, `execute` runs as before. A tool with no `execute` (a client-side tool) stays
-as it is. The entry loads `@ratel-ai/sdk/serve` only, never the native core. `npx ratel init`
+as it is. The entry loads `@ratel-ai/sdk/serve` only, never the native core. `npx @ratel-ai/cli init`
 writes this entry (`ratel.serve.ts`), `ratel.yaml` and the Dockerfile.
 
 ## Limitations

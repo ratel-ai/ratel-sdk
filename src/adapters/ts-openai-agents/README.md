@@ -35,5 +35,5 @@ serve(async ({ input }) => {
 
 The name of a tool in the run is its `name`. Each call goes in the run response with its mode.
 Hosted tools (web search, file search, code interpreter) stay as they are: the provider runs them.
-Outside a run, the tools run as before. `npx ratel init` writes this entry (`ratel.serve.ts`),
+Outside a run, the tools run as before. `npx @ratel-ai/cli init` writes this entry (`ratel.serve.ts`),
 `ratel.yaml` and the Dockerfile.

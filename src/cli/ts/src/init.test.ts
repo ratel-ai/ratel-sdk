@@ -256,6 +256,11 @@ describe("ratel init", () => {
     expect(detectProject(dir)).toMatchObject({ framework: "python", script: "agent.py" });
   });
 
+  it("says when it finds no secret names", () => {
+    const dir = project({ "package.json": JSON.stringify({ name: "a" }), "index.js": "1" });
+    expect(planInit(detectProject(dir)).next.join("\n")).toContain("No secret names found");
+  });
+
   it("refuses a folder with no project", () => {
     expect(() => detectProject(project({ "notes.md": "hi" }))).toThrow(/ratel init reads one/);
   });

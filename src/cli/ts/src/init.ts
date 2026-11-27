@@ -263,6 +263,10 @@ export function planInit(project: Project, options: { force?: boolean } = {}): I
   }
   if (project.secrets.length > 0) {
     next.push(`Set the secrets on Ratel (never in ratel.yaml): ${project.secrets.join(", ")}`);
+  } else {
+    next.push(
+      "No secret names found. If the agent needs keys (a model key, API keys), list their names under secrets in ratel.yaml.",
+    );
   }
   next.push(
     "In ratel.yaml, make input.example a real request of this agent, and set live only the tools that are safe to run for real (read-only ones).",

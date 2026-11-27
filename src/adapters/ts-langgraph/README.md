@@ -35,4 +35,4 @@ serve(async ({ input }) => {
 
 The name of a tool in the run is its `name`. A `ToolNode` gives the model the error of a refused
 call (`no_fake`, `no_fixture`), as for any failing tool. Outside a run, the tools run as before.
-`npx ratel init` writes this entry (`ratel.serve.ts`), `ratel.yaml` and the Dockerfile.
+`npx @ratel-ai/cli init` writes this entry (`ratel.serve.ts`), `ratel.yaml` and the Dockerfile.

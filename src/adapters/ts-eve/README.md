@@ -5,7 +5,7 @@ channel and write no HTTP client, no start script and no second process.
 
 ```bash
 npm install @ratel-ai/eve @ratel-ai/sdk
-npx ratel init        # writes ratel.yaml, the Dockerfile and ratel.fakes.json
+npx @ratel-ai/cli init        # writes ratel.yaml, the Dockerfile and ratel.fakes.json
 ```
 
 ## The one line
@@ -59,6 +59,9 @@ placeholder that `ratel init` writes), so the call fails with `no_fake`:
 ```json
 { "generate_image": { "url": "https://example.com/draft.png", "caption": "A draft" } }
 ```
+
+A fake is one fixed answer for every call of the tool, whatever its arguments. For answers that
+depend on the arguments, run the tool `recorded`: the fixtures of a run match the arguments.
 
 ## A custom output
 
