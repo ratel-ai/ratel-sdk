@@ -14,7 +14,8 @@ const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
 
 /** A streaming model (AI SDK v2 spec) that looks up A100, refunds it, then answers. */
 function scriptedModel() {
-  const turns = [
+  type Part = Record<string, unknown> & { type: string };
+  const turns: Part[][] = [
     [
       {
         type: "tool-call",
@@ -38,7 +39,7 @@ function scriptedModel() {
     ],
   ];
   let call = 0;
-  const reply = () => {
+  const reply = (): Part[] => {
     const parts = turns[Math.min(call++, turns.length - 1)];
     const finishReason = parts[0].type === "tool-call" ? "tool-calls" : "stop";
     return [
