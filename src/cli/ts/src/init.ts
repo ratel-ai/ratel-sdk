@@ -34,6 +34,10 @@ export interface Project {
   secrets: string[];
   /** Whether the project has a TypeScript runner (`tsx`) in its dependencies. */
   tsx: boolean;
+  /** Node projects: the names of the dependencies. */
+  dependencies?: string[];
+  /** Node projects: the local paths of `file:` dependencies, copied before the install. */
+  localDeps?: string[];
   /** eve: whether the eve channel already admits the Ratel adapter. */
   eveChannel?: "ready" | "missing" | "absent";
   /** Python: the requirements file. */
@@ -68,6 +72,8 @@ const FRAMEWORK_LABEL: Record<Framework, string> = {
   python: "Python",
 };
 
+const NODE_EXTENSIONS = [".ts", ".mts", ".js", ".mjs", ".cjs"];
+
 /** Read the folder of an agent. */
 export function detectProject(dir: string): Project {
   const root = resolve(dir);
@@ -75,11 +81,14 @@ export function detectProject(dir: string): Project {
     throw new UsageError(`${dir} is not a folder`);
   }
   const pkg = readJson(join(root, "package.json"));
-  if (pkg) return detectNode(root, pkg);
   const requirements = ["requirements.txt", "pyproject.toml"].find((f) =>
     existsSync(join(root, f)),
   );
   const python = sourceFiles(root, [".py"]);
+  // A package.json can sit next to a Python agent (for the ratel CLI): the code decides.
+  if (pkg && (python.length === 0 || sourceFiles(root, NODE_EXTENSIONS).length > 0)) {
+    return detectNode(root, pkg);
+  }
   if (requirements || python.length > 0) {
     const text = [requirements, ...python]
       .filter((f): f is string => !!f)
@@ -128,7 +137,7 @@ function detectNode(root: string, pkg: Record<string, unknown>): Project {
           : has("ai")
             ? "ai-sdk"
             : "node";
-  const files = sourceFiles(root, [".ts", ".mts", ".js", ".mjs"]);
+  const files = sourceFiles(root, NODE_EXTENSIONS);
   const implied = Object.entries(PROVIDER_KEYS)
     .filter(([dep]) => has(dep))
     .map(([, key]) => key);
@@ -137,6 +146,13 @@ function detectNode(root: string, pkg: Record<string, unknown>): Project {
     name: agentName(typeof pkg.name === "string" ? pkg.name : basename(root)),
     framework,
     packageManager: packageManager(root),
+    dependencies: Object.keys(deps).sort(),
+    localDeps: unique(
+      Object.values(deps)
+        .filter((spec) => spec.startsWith("file:"))
+        .map((spec) => spec.slice(5).replace(/^\.\//, ""))
+        .filter((path) => !path.startsWith("/") && !path.split("/").includes("..")),
+    ),
     tools: [],
     secrets: unique([...secretsOf(root, files), ...implied]).sort(),
     tsx: has("tsx"),
@@ -146,6 +162,11 @@ function detectNode(root: string, pkg: Record<string, unknown>): Project {
     const channel = ["ts", "mts", "js"]
       .map((ext) => join(root, "agent", "channels", `eve.${ext}`))
       .find((f) => existsSync(f));
+    // An optional entry of the adapter (serveEve with options); else the image runs ratel-eve.
+    const entry = ["ratel.serve.ts", "ratel.serve.mjs", "ratel.serve.js"].find((f) =>
+      existsSync(join(root, f)),
+    );
+    if (entry) project.entry = entry;
     project.eveChannel = !channel
       ? "absent"
       : /ratelSandbox\s*\(/.test(read(channel))
@@ -164,7 +185,9 @@ function detectNode(root: string, pkg: Record<string, unknown>): Project {
     if (!project.entry && /@ratel-ai\/sdk\/serve/.test(text) && /\bserve\s*\(/.test(text)) {
       project.entry = file;
     }
-    for (const match of text.matchAll(/\btool\(\s*["'`]([A-Za-z0-9_.-]{1,128})["'`]/g)) {
+    for (const match of text.matchAll(
+      /\btool(?:<[^>()]*>)?\(\s*["'`]([A-Za-z0-9_.-]{1,128})["'`]/g,
+    )) {
       project.tools = unique([...project.tools, match[1]]);
     }
   }
@@ -200,7 +223,11 @@ export function planInit(project: Project, options: { force?: boolean } = {}): I
   } else if (project.framework === "eve") {
     add("Dockerfile", eveDockerfile(project));
     add(".dockerignore", ["node_modules", ".eve", ".output", ".git", ".env*", ""].join("\n"));
-    next.push(`Add the adapter: ${installCommand(project, "@ratel-ai/eve")}`);
+    const missing = ["@ratel-ai/eve", "@ratel-ai/sdk"].filter(
+      (name) => !project.dependencies?.includes(name),
+    );
+    if (missing.length > 0)
+      next.push(`Add the adapter: ${installCommand(project, missing.join(" "))}`);
     if (project.eveChannel === "absent") {
       add(join("agent", "channels", "eve.ts"), EVE_CHANNEL);
     } else if (project.eveChannel === "missing") {
@@ -226,7 +253,9 @@ export function planInit(project: Project, options: { force?: boolean } = {}): I
       entry = "ratel.serve.ts";
       add(entry, nodeEntry(project));
       next.push(`Call your agent in ${entry}: it answers each Ratel run.`);
-      next.push(`Add the SDK: ${installCommand(project, sdkPackages(project).join(" "))}`);
+      const missing = sdkPackages(project).filter((name) => !project.dependencies?.includes(name));
+      if (missing.length > 0)
+        next.push(`Add the SDK: ${installCommand(project, missing.join(" "))}`);
     }
     add("Dockerfile", nodeDockerfile(project, entry));
     add(".dockerignore", ["node_modules", ".git", ".env*", ""].join("\n"));
@@ -312,7 +341,7 @@ function eveDockerfile(project: Project): string {
     "USER node",
     "ENV NODE_ENV=production",
     "EXPOSE 8080",
-    'CMD ["./node_modules/.bin/ratel-eve"]',
+    project.entry ? `CMD ["node", "${project.entry}"]` : 'CMD ["./node_modules/.bin/ratel-eve"]',
     "",
   ].join("\n");
 }
@@ -373,6 +402,11 @@ function pythonDockerfile(project: Project): string {
 }
 
 function installLines(project: Project): string[] {
+  const local = (project.localDeps ?? []).map((path) => `COPY ${path} ./${path}`);
+  return [...local, ...managerLines(project)];
+}
+
+function managerLines(project: Project): string[] {
   const lock = (file: string) => existsSync(join(project.dir, file));
   switch (project.packageManager) {
     case "pnpm":

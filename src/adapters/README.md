@@ -6,7 +6,8 @@ Directories are language-prefixed (`ts-*`, `py-*`) since a framework gets one ad
 
 ## Layout
 
-- `ts-vercel-ai-sdk/` — [`@ratel-ai/vercel-ai-sdk`](ts-vercel-ai-sdk/README.md): the [Vercel AI SDK](https://sdk.vercel.ai) (`ai@^5 || ^6 || ^7`) adapter, plus `RatelOtelIntegration` on a separate `./otel` entrypoint (`ai@7` telemetry).
+- `ts-vercel-ai-sdk/` — [`@ratel-ai/vercel-ai-sdk`](ts-vercel-ai-sdk/README.md): the [Vercel AI SDK](https://sdk.vercel.ai) (`ai@^5 || ^6 || ^7`) adapter, plus `RatelOtelIntegration` on a separate `./otel` entrypoint (`ai@7` telemetry) and `sandboxTools` for Ratel sandboxes on `./serve`.
+- `ts-eve/` — [`@ratel-ai/eve`](ts-eve/README.md): the [eve](https://www.npmjs.com/package/eve) adapter for Ratel sandboxes. One auth line in the eve channel, and the `ratel-eve` entry starts `eve start` and answers the run contract. Tool modes go through eve tool stubs.
 - `ts-mastra/` — [`@ratel-ai/mastra`](ts-mastra/README.md): the [Mastra](https://mastra.ai) (`@mastra/core`) adapter, plus experimental retrieval-experiment joins on its separate `./observability` entrypoint.
 
 ## Build & test

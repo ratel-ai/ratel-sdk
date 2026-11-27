@@ -21,6 +21,27 @@ You need Docker for `ratel push` and `ratel run --local`. You need a project key
 | `RATEL_BASE_URL` | The API root of Ratel, with `/api/v1`. Default `https://app.ratel.sh/api/v1` |
 | `RATEL_HEALTH_TIMEOUT_MS` | How long `ratel run --local` waits for `GET /ratel/health`. Default 30000 |
 
+## `ratel init`
+
+```bash
+ratel init [folder] [--force] [--json]
+```
+
+It reads the folder of an agent and writes what is missing to run it on Ratel:
+
+| Agent                                         | Files                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------ |
+| eve                                           | `ratel.yaml`, a Dockerfile that runs `ratel-eve`, `ratel.fakes.json`, the eve channel if there is none |
+| Node.js with `serve()` of `@ratel-ai/sdk/serve` | `ratel.yaml`, a Dockerfile that runs the entry (or its `--outfile` bundle) |
+| Vercel AI SDK, Mastra, OpenAI Agents, LangGraph | `ratel.yaml`, a Dockerfile, and `ratel.serve.ts` to fill in (`sandboxTools` for the AI SDK) |
+| Python, pydantic-ai                           | a command-mode `ratel.yaml`, a Dockerfile, and `agent.py` if there is none |
+
+It finds the tools (the files of eve's `agent/tools`, and `tool("name", ...)` calls), and they start
+`simulated`. It finds the names of the secrets in `.env.example`, in `process.env` and `os.environ`
+reads, and from the model SDKs in the dependencies. It never reads a value. It keeps the files that
+exist unless you pass `--force`, and it prints what to do next. The adapters are listed in
+[`src/adapters`](../../adapters/README.md).
+
 ## `ratel.yaml`
 
 ```yaml

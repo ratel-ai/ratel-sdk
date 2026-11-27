@@ -216,6 +216,41 @@ range declared in this package can see that.
   your hook throws, you lose your own attributes for that span and nothing else — Ratel's
   controlled overlays still land.
 
+## Ratel sandboxes: `sandboxTools` (`@ratel-ai/vercel-ai-sdk/serve`)
+
+Run an AI SDK agent as a Ratel sandbox, with the tool modes of each run. `sandboxTools` wraps the
+`execute` of each tool, so a run answers it the way its mode says:
+
+| Mode        | What answers                                                                   |
+| ----------- | ------------------------------------------------------------------------------ |
+| `simulated` | the fake of the tool. With no fake the call fails with `no_fake` and the model sees the error |
+| `recorded`  | the fixtures of the run with the same arguments. Other arguments fail with `no_fixture` |
+| `live`      | `execute`                                                                      |
+
+```ts
+import { recordUsage, serve } from "@ratel-ai/sdk/serve";
+import { sandboxTools } from "@ratel-ai/vercel-ai-sdk/serve";
+import { generateText, stepCountIs } from "ai";
+
+serve(async ({ input }) => {
+  const result = await generateText({
+    model,
+    tools: sandboxTools(tools, {
+      fakes: { refund_order: ({ order_id }) => ({ order_id, status: "refunded" }) },
+    }),
+    prompt: (input as { message: string }).message,
+    stopWhen: stepCountIs(10),
+  });
+  recordUsage({ inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens });
+  return { reply: result.text };
+});
+```
+
+A fake is a function of the input or a fixed value. Each call goes in the run response with its
+mode. Outside a run, `execute` runs as before. A tool with no `execute` (a client-side tool) stays
+as it is. The entry loads `@ratel-ai/sdk/serve` only, never the native core. `npx ratel init`
+writes this entry (`ratel.serve.ts`), `ratel.yaml` and the Dockerfile.
+
 ## Limitations
 
 - **Persist the response messages** (`await result.responseMessages` on `ai@7`; `(await result.response).messages` on `ai@5`/`ai@6`, which have no `responseMessages`). Recall fires only when the last message is the user's turn. If you drop the accumulated response messages between turns, turn *N+1* loses turn *N*'s tool calls and results — standard AI SDK message hygiene, load-bearing here.

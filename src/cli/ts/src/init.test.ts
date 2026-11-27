@@ -76,7 +76,7 @@ describe("ratel init", () => {
       generate_image: null,
       research: null,
     });
-    expect(plan.next.join("\n")).toContain("npm install @ratel-ai/eve");
+    expect(plan.next.join("\n")).toContain("npm install @ratel-ai/eve @ratel-ai/sdk");
     expect(plan.next.join("\n")).toContain("ratelSandbox()");
   });
 
@@ -86,6 +86,37 @@ describe("ratel init", () => {
     const written = writePlan(planInit(detectProject(dir)));
     expect(written).toContain(join("agent", "channels", "eve.ts"));
     expect(read(dir, "agent/channels/eve.ts")).toContain("auth: [ratelSandbox(), localDev()]");
+  });
+
+  it("copies file: dependencies before the install", () => {
+    const dir = project({
+      ...OTTO,
+      "package.json": JSON.stringify({
+        name: "otto",
+        dependencies: { eve: "1", "@ratel-ai/eve": "file:vendor/ratel-ai-eve.tgz" },
+      }),
+    });
+    writePlan(planInit(detectProject(dir)));
+    const dockerfile = read(dir, "Dockerfile");
+    expect(dockerfile).toContain(
+      "COPY vendor/ratel-ai-eve.tgz ./vendor/ratel-ai-eve.tgz\nCOPY package.json",
+    );
+  });
+
+  it("runs the ratel.serve.ts of an eve agent, and asks for no package it has", () => {
+    const dir = project({
+      ...OTTO,
+      "package.json": JSON.stringify({
+        name: "otto",
+        dependencies: { eve: "1", "@ratel-ai/eve": "0.1.0", "@ratel-ai/sdk": "0.15.0" },
+      }),
+      "ratel.serve.ts": 'import { serveEve } from "@ratel-ai/eve";\nawait serveEve({ output });',
+    });
+    const plan = planInit(detectProject(dir));
+    writePlan(plan);
+    expect(plan.project.entry).toBe("ratel.serve.ts");
+    expect(read(dir, "Dockerfile")).toContain('CMD ["node", "ratel.serve.ts"]');
+    expect(plan.next.join("\n")).not.toContain("Add the adapter");
   });
 
   it("asks nothing of a channel that already admits the adapter", () => {
@@ -117,7 +148,7 @@ describe("ratel init", () => {
       "pnpm-lock.yaml": "",
       "src/agent.ts": 'import { serve } from "@ratel-ai/sdk/serve";\nserve(async () => 1);',
       "src/tools.ts":
-        'export const a = tool("lookup_order", { execute });\nexport const b = tool(\n  "refund_order", { execute });',
+        'export const a = tool<Args, unknown>("lookup_order", { execute });\nexport const b = tool(\n  "refund_order", { execute });',
     });
     const plan = planInit(detectProject(dir));
     expect(plan.project).toMatchObject({
@@ -191,6 +222,14 @@ describe("ratel init", () => {
       timeoutSeconds: 120,
     });
     expect(read(dir, "Dockerfile")).toContain("RUN pip install --no-cache-dir -r requirements.txt");
+  });
+
+  it("reads a Python agent whose package.json only holds the CLI", () => {
+    const dir = project({
+      "package.json": JSON.stringify({ devDependencies: { "@ratel-ai/cli": "workspace:*" } }),
+      "agent.py": "import json",
+    });
+    expect(detectProject(dir)).toMatchObject({ framework: "python", script: "agent.py" });
   });
 
   it("refuses a folder with no project", () => {
