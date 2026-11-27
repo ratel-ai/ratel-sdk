@@ -1,5 +1,6 @@
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import type { Docker } from "./docker.js";
+import { doctor, doctorReport } from "./doctor.js";
 import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
 import { evalCommand } from "./eval/command.js";
 import { detectProject, initReport, planInit, writePlan } from "./init.js";
@@ -17,6 +18,7 @@ export interface MainIo {
 
 export const USAGE = `Usage:
   ratel init [folder] [--force] [--json]
+  ratel doctor [-f ratel.yaml] [--no-run] [--json]
   ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds] [--json]
   ratel run --local [-f ratel.yaml] [--image ref] [--input json|@file] [--param name=value]...
                     [--tool name=mode]... [--fixtures @file] [--json]
@@ -26,7 +28,8 @@ export const USAGE = `Usage:
   ratel eval baseline pin <experiment-id> [--json]
 
 init reads the agent (eve, Vercel AI SDK, Mastra, OpenAI Agents, LangGraph, Node.js, Python) and
-writes ratel.yaml, a Dockerfile and the entry that are missing.
+writes ratel.yaml, a Dockerfile and the entry that are missing. doctor checks them and, unless
+--no-run, runs input.example with every tool simulated, as the smoke check of Ratel does.
 Push the Docker image of an agent to Ratel, or run one input on this machine or on Ratel.
 ratel.yaml holds the configuration of the agent (protocol/sandbox/v1).
 
@@ -51,6 +54,7 @@ const OPTIONS = {
   fixtures: { type: "string" },
   version: { type: "string" },
   force: { type: "boolean" },
+  "no-run": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } satisfies ParseArgsOptionsConfig;
 
@@ -94,6 +98,11 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
           : initReport(plan, written),
       );
       return EXIT.ok;
+    }
+    if (command === "doctor") {
+      const result = await doctor({ file: values.file, run: !values["no-run"] }, commandIo);
+      io.stdout(values.json ? `${JSON.stringify(result)}\n` : doctorReport(result));
+      return result.exit;
     }
     if (command === "push") {
       const timeout = values.timeout === undefined ? 900 : Number(values.timeout);

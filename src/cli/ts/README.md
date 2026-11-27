@@ -42,6 +42,30 @@ reads, and from the model SDKs in the dependencies. It never reads a value. It k
 exist unless you pass `--force`, and it prints what to do next. The adapters are listed in
 [`src/adapters`](../../adapters/README.md).
 
+## `ratel doctor`
+
+```bash
+ratel doctor [-f ratel.yaml] [--no-run] [--json]
+```
+
+It finds before a push what the smoke check of Ratel would find after it. First it checks the
+files:
+
+| Check      | What it looks at                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| ratel.yaml | the schema, with the line of a wrong field (exit 2)                                            |
+| Dockerfile | that it exists, or the `image.ref`                                                             |
+| port       | that `EXPOSE` matches `run.port`                                                               |
+| context    | that `COPY . .` does not send `.env` files (`.dockerignore`)                                   |
+| secrets    | that no secret is set by `ENV`/`ARG` in the Dockerfile, and which names this machine lacks. It never prints a value |
+| fakes      | which tools have no fake in `ratel.fakes.json` (the smoke check simulates every tool)          |
+| traces     | that the agent has a tracer, so runs link to a trace                                           |
+
+Then, unless `--no-run`, it builds and starts the image and runs `input.example` with every tool
+simulated, as Ratel does for each version. It reports the error of a failed run, a run longer than
+`run.timeoutSeconds`, and each tool call that failed (`no_fake`, `no_fixture`). It exits 0 when
+nothing fails (warnings allowed), 1 on a failure, 2 on a wrong `ratel.yaml` and 4 without Docker.
+
 ## `ratel.yaml`
 
 ```yaml
