@@ -331,7 +331,7 @@ function ratelYaml(project: Project, command: string[] | undefined): string {
 function eveDockerfile(project: Project): string {
   return [
     "# The image of an eve agent on Ratel, written by ratel init.",
-    "# ratel-eve (@ratel-ai/eve) starts `eve start` and answers Ratel runs on $PORT.",
+    `# ${project.entry ?? "ratel-eve"} (@ratel-ai/eve) starts \`eve start\` and answers Ratel runs on $PORT.`,
     "FROM node:24-slim",
     "WORKDIR /app",
     ...installLines(project),
