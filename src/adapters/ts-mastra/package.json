@@ -1,7 +1,7 @@
 {
   "name": "@ratel-ai/mastra",
   "version": "0.5.0-rc.2",
-  "description": "Mastra adapter for Ratel — adapts the context-engineering core to @mastra/core tool and message shapes, with a per-turn recall input processor.",
+  "description": "Mastra adapter for Ratel \u2014 adapts the context-engineering core to @mastra/core tool and message shapes, with a per-turn recall input processor.",
   "private": false,
   "type": "module",
   "main": "./dist/index.js",
@@ -14,6 +14,10 @@
     "./observability": {
       "types": "./dist/observability.d.ts",
       "default": "./dist/observability.js"
+    },
+    "./serve": {
+      "types": "./dist/serve.d.ts",
+      "default": "./dist/serve.js"
     },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"

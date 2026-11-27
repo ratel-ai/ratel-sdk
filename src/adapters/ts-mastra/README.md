@@ -70,6 +70,37 @@ completed, without durations, and the last step's calls are not seen.
 The user's message is not sent unless you opt in: `mastra({ captureUserMessage: true })`. Needs an
 `@ratel-ai/sdk` with the turn scope; on an older SDK the adapter behaves as before.
 
+## Ratel sandboxes: `sandboxTools` (`@ratel-ai/mastra/serve`)
+
+Run a Mastra agent as a Ratel sandbox, with the tool modes of each run. `sandboxTools` wraps the
+`execute` of each `createTool` tool and keeps it a Mastra `Tool`:
+
+| Mode        | What answers                                                                   |
+| ----------- | ------------------------------------------------------------------------------ |
+| `simulated` | the fake of the tool. With no fake the call fails with `no_fake`               |
+| `recorded`  | the fixtures of the run with the same arguments. Other arguments fail with `no_fixture` |
+| `live`      | `execute`                                                                      |
+
+```ts
+import { Agent } from "@mastra/core/agent";
+import { serve } from "@ratel-ai/sdk/serve";
+import { sandboxTools } from "@ratel-ai/mastra/serve";
+
+serve(async ({ input }) => {
+  const agent = new Agent({
+    id: "support",
+    name: "support",
+    instructions,
+    model,
+    tools: sandboxTools(tools, { fakes: { refund_order: ({ order_id }) => ({ order_id, status: "refunded" }) } }),
+  });
+  const result = await agent.generate((input as { message: string }).message);
+  return { reply: result.text };
+});
+```
+
+The name of a tool in the run is its key in the record. Outside a run, `execute` runs as before.
+
 ## Limitations
 
 - **Single-message recall encoding.** A `MastraDBMessage` has no `tool` role: a completed call+result is one assistant message with `content.format: 2` and a single resolved `tool-invocation` part. The recall pair is therefore encoded as **one** assistant message (Mastra renders it to the model as an assistant tool-call followed by a tool result).

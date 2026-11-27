@@ -34,3 +34,10 @@ export {
   serve,
 } from "./serve.js";
 export { ToolCallError, type ToolHandlers, tool } from "./tool.js";
+export {
+  type ExecutableTool,
+  type Fake,
+  type Fakes,
+  type ToolModesOptions,
+  withToolModes,
+} from "./tools.js";

@@ -19,7 +19,7 @@
  * @packageDocumentation
  */
 
-import { tool as modeTool } from "@ratel-ai/sdk/serve";
+import { type Fakes, withToolModes } from "@ratel-ai/sdk/serve";
 
 /** The part of an AI SDK `Tool` that the wrapper reads: its `execute`. */
 interface ExecutableTool {
@@ -27,20 +27,14 @@ interface ExecutableTool {
   execute?: (input: any, options: any) => unknown;
 }
 
-/** The input type of a tool. */
-// biome-ignore lint/suspicious/noExplicitAny: matches any AI SDK tool.
-type InputOf<T> = T extends { execute?: (input: infer I, options: any) => unknown } ? I : never;
-
-/** The fake of a tool in mode `simulated`: a function of its input, or a fixed answer. */
-export type Fake<T> = ((input: InputOf<T>) => unknown) | string | number | boolean | null | object;
-
 /** Options of {@link sandboxTools}. */
 export interface SandboxToolsOptions<TOOLS> {
   /**
-   * The fake of each tool, for mode `simulated`. A simulated tool with no fake fails with the
-   * code `no_fake`: the model sees an error, and the tool never runs.
+   * The fake of each tool, for mode `simulated`: a function of its input, or a fixed value. A
+   * simulated tool with no fake fails with the code `no_fake`: the model sees an error, and the
+   * tool never runs.
    */
-  fakes?: { [K in keyof TOOLS]?: Fake<TOOLS[K]> };
+  fakes?: Fakes<TOOLS>;
 }
 
 /**
@@ -53,27 +47,5 @@ export function sandboxTools<TOOLS extends Record<string, ExecutableTool>>(
   tools: TOOLS,
   options: SandboxToolsOptions<TOOLS> = {},
 ): TOOLS {
-  const fakes = (options.fakes ?? {}) as Record<string, unknown>;
-  const wrapped: Record<string, ExecutableTool> = {};
-  for (const [name, original] of Object.entries(tools)) {
-    const execute = original.execute;
-    if (typeof execute !== "function") {
-      wrapped[name] = original;
-      continue;
-    }
-    const hasFake = Object.hasOwn(fakes, name);
-    const fake = fakes[name];
-    wrapped[name] = {
-      ...original,
-      // One mode-aware call per tool call: the input is what the run response records.
-      execute: (input: unknown, callOptions: unknown) =>
-        modeTool(name, {
-          execute: () => execute.call(original, input, callOptions),
-          fake: hasFake
-            ? () => (typeof fake === "function" ? (fake as (i: unknown) => unknown)(input) : fake)
-            : undefined,
-        })(input as Record<string, unknown>),
-    };
-  }
-  return wrapped as TOOLS;
+  return withToolModes(tools, options);
 }
