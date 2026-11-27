@@ -8,9 +8,8 @@ export interface ExecutableTool {
 }
 
 /** The input of a tool: the first argument of its `execute`. */
-// biome-ignore lint/suspicious/noExplicitAny: matches the execute of any framework tool.
-export type InputOf<T> = T extends { execute?: (input: infer I, ...rest: any[]) => unknown }
-  ? I
+export type InputOf<T> = T extends ExecutableTool
+  ? Parameters<NonNullable<T["execute"]>>[0]
   : never;
 
 /** The fake of a tool in mode `simulated`: a function of its input, or a fixed answer. */
