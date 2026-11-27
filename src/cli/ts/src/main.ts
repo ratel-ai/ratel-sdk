@@ -2,6 +2,7 @@ import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import type { Docker } from "./docker.js";
 import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
 import { evalCommand } from "./eval/command.js";
+import { detectProject, initReport, planInit, writePlan } from "./init.js";
 import { push, pushExit, pushReport } from "./push.js";
 import { failureReport, localExit, remoteExit, runLocal, runRemote, runReport } from "./run.js";
 
@@ -15,6 +16,7 @@ export interface MainIo {
 }
 
 export const USAGE = `Usage:
+  ratel init [folder] [--force] [--json]
   ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds] [--json]
   ratel run --local [-f ratel.yaml] [--image ref] [--input json|@file] [--param name=value]...
                     [--tool name=mode]... [--fixtures @file] [--json]
@@ -23,6 +25,8 @@ export const USAGE = `Usage:
   ratel eval run --help
   ratel eval baseline pin <experiment-id> [--json]
 
+init reads the agent (eve, Vercel AI SDK, Mastra, OpenAI Agents, LangGraph, Node.js, Python) and
+writes ratel.yaml, a Dockerfile and the entry that are missing.
 Push the Docker image of an agent to Ratel, or run one input on this machine or on Ratel.
 ratel.yaml holds the configuration of the agent (protocol/sandbox/v1).
 
@@ -46,6 +50,7 @@ const OPTIONS = {
   tool: { type: "string", multiple: true, default: [] as string[] },
   fixtures: { type: "string" },
   version: { type: "string" },
+  force: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } satisfies ParseArgsOptionsConfig;
 
@@ -69,7 +74,9 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
     return values.help ? EXIT.ok : EXIT.usage;
   }
   const [command, ...rest] = positionals;
-  if (rest.length > 0) return usage(io, `Unexpected argument: ${rest[0]}`);
+  if (rest.length > (command === "init" ? 1 : 0)) {
+    return usage(io, `Unexpected argument: ${rest.at(-1)}`);
+  }
   const commandIo = {
     env: io.env,
     docker: io.docker,
@@ -78,6 +85,16 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
   };
 
   try {
+    if (command === "init") {
+      const plan = planInit(detectProject(rest[0] ?? "."), { force: values.force === true });
+      const written = writePlan(plan);
+      io.stdout(
+        values.json
+          ? `${JSON.stringify({ project: plan.project, written, kept: plan.files.filter((f) => f.skipped).map((f) => f.path), next: plan.next })}\n`
+          : initReport(plan, written),
+      );
+      return EXIT.ok;
+    }
     if (command === "push") {
       const timeout = values.timeout === undefined ? 900 : Number(values.timeout);
       if (!Number.isFinite(timeout) || timeout <= 0)
