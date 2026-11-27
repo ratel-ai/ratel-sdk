@@ -16,12 +16,20 @@ describe("stubsFor", () => {
     ]);
   });
 
-  it("keeps a fake that is null or false", () => {
+  it("keeps a fake that is false or 0", () => {
     const stubs = stubsFor(
-      { tools: { ping: { mode: "simulated" } }, fixtures: [] },
-      { ping: null },
+      { tools: { ping: { mode: "simulated" }, count: { mode: "simulated" } }, fixtures: [] },
+      { ping: false, count: 0 },
     );
-    expect(stubs[0].outcome).toEqual({ response: null });
+    expect(stubs.map((stub) => stub.outcome)).toEqual([{ response: false }, { response: 0 }]);
+  });
+
+  it("reads a null fake as no fake yet (the placeholder of ratel init), so the call fails with no_fake", () => {
+    const [stub] = stubsFor(
+      { tools: { refund: { mode: "simulated" } }, fixtures: [] },
+      { refund: null },
+    );
+    expect(stub.id).toBe("ratel:no_fake:refund");
   });
 
   it("fails a simulated tool with no fake with no_fake, so it never runs live", () => {

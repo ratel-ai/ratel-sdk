@@ -247,7 +247,7 @@ function tracesCheck(dir: string, add: Add) {
     "traces",
     tracer ? "ok" : "warn",
     tracer
-      ? `Traces: the agent can send spans (${tracer}). Send them to $RATEL_BASE_URL/traces with the traceparent of the run`
+      ? `Traces: the agent has a tracer (${tracer}). Each run gives it RATEL_BASE_URL and its traceparent`
       : "No tracing found: the runs will have no trace. Add @ratel-ai/telemetry or an OpenTelemetry exporter",
   );
 }

@@ -5,7 +5,8 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 
 /**
  * The fake answer of a tool in mode `simulated`: the JSON that the tool returns. eve never runs
- * the real tool for it.
+ * the real tool for it. `null` is no fake yet (the placeholder that `ratel init` writes): the call
+ * fails with `no_fake`.
  */
 export type Fakes = Readonly<Record<string, Json>>;
 
@@ -41,7 +42,7 @@ export function stubsFor(request: Pick<RunRequest, "tools" | "fixtures">, fakes:
     if (mode === "live") continue;
     if (mode === "simulated") {
       stubs.push(
-        Object.hasOwn(fakes, tool)
+        Object.hasOwn(fakes, tool) && fakes[tool] !== null
           ? { id: `ratel:fake:${tool}`, tool, outcome: { response: fakes[tool] } }
           : failing(tool, NO_FAKE, `The tool ${tool} is simulated and has no fake.`),
       );

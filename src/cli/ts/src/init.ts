@@ -243,8 +243,8 @@ export function planInit(project: Project, options: { force?: boolean } = {}): I
         `${JSON.stringify(Object.fromEntries(project.tools.map((t) => [t, null])), null, 2)}\n`,
       );
       next.push(
-        "Put the fake answer of each simulated tool in ratel.fakes.json, or delete the tool: " +
-          "a simulated tool with no fake fails with no_fake.",
+        "Replace each null in ratel.fakes.json with what the tool returns, in the same shape: " +
+          "a simulated tool with no fake (null) fails with no_fake.",
       );
     }
   } else {
@@ -264,7 +264,12 @@ export function planInit(project: Project, options: { force?: boolean } = {}): I
   if (project.secrets.length > 0) {
     next.push(`Set the secrets on Ratel (never in ratel.yaml): ${project.secrets.join(", ")}`);
   }
-  next.push("Try it on this machine: ratel run --local. Then send it: ratel push.");
+  next.push(
+    "In ratel.yaml, make input.example a real request of this agent, and set live only the tools that are safe to run for real (read-only ones).",
+  );
+  next.push(
+    "Check it: ratel doctor (it runs input.example with every tool simulated, as the smoke check of Ratel does). Then send it: ratel push.",
+  );
   return { project, files, next };
 }
 

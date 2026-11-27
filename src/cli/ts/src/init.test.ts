@@ -281,5 +281,10 @@ describe("ratel init", () => {
     expect(out).toContain('eve agent "eve-agent", tools: generate_image, research');
     expect(out).toContain("wrote  ratel.yaml");
     expect(out).toContain("Next:");
+    // The next steps end with the check before a push, and the two edits that need a person.
+    expect(out).toContain("ratel doctor");
+    expect(out).toContain("input.example a real request");
+    expect(out).toContain("live only the tools that are safe to run for real");
+    expect(out).not.toContain("ratel run --local");
   });
 });

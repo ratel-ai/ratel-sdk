@@ -53,7 +53,8 @@ Each run sets the mode of each tool. The adapter turns the modes into
 A tool that ratel.yaml does not list runs live. Stubs address the tools of the root agent. A
 subagent's tools run as the subagent decides, so simulate the tool that calls the subagent.
 
-`ratel.fakes.json` maps a tool name to the JSON that the tool returns:
+`ratel.fakes.json` maps a tool name to the JSON that the tool returns. `null` is no fake yet (the
+placeholder that `ratel init` writes), so the call fails with `no_fake`:
 
 ```json
 { "generate_image": { "url": "https://example.com/draft.png", "caption": "A draft" } }
