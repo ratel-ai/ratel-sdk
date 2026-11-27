@@ -24,7 +24,7 @@ export type {
   Usage,
 } from "./contract.js";
 export { validateRunRequest } from "./contract.js";
-export { currentRun, type RunInfo, recordUsage } from "./scope.js";
+export { currentRun, type RunInfo, recordToolCall, recordUsage } from "./scope.js";
 export {
   createRunHandler,
   type RunArgs,
