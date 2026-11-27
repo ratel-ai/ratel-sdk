@@ -193,6 +193,30 @@ describe("ratel init", () => {
     expect(plan.next.join("\n")).toContain("npm install @ratel-ai/sdk @ratel-ai/vercel-ai-sdk");
   });
 
+  it("writes an entry with the adapter of Mastra, OpenAI Agents and LangGraph", () => {
+    const cases = [
+      ["@mastra/core", "@ratel-ai/mastra/serve", "agent.generate(", "@ratel-ai/mastra"],
+      ["@openai/agents", "@ratel-ai/openai-agents/serve", "run(agent,", "@ratel-ai/openai-agents"],
+      [
+        "@langchain/langgraph",
+        "@ratel-ai/langgraph/serve",
+        "createReactAgent(",
+        "@ratel-ai/langgraph",
+      ],
+    ] as const;
+    for (const [dep, adapter, call, pkg] of cases) {
+      const dir = project({
+        "package.json": JSON.stringify({ name: "a", dependencies: { [dep]: "1" } }),
+      });
+      const plan = planInit(detectProject(dir));
+      writePlan(plan);
+      const entry = read(dir, "ratel.serve.ts");
+      expect(entry, dep).toContain(`import { sandboxTools } from "${adapter}";`);
+      expect(entry, dep).toContain(call);
+      expect(plan.next.join("\n"), dep).toContain(`npm install @ratel-ai/sdk ${pkg}`);
+    }
+  });
+
   it("names the framework of a Mastra, OpenAI Agents or LangGraph agent", () => {
     const of = (dep: string) =>
       detectProject(

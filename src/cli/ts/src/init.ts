@@ -428,12 +428,91 @@ function managerLines(project: Project): string[] {
   }
 }
 
+/** The adapter package of each framework that has one. */
+const ADAPTER_PACKAGE: Partial<Record<Framework, string>> = {
+  "ai-sdk": "@ratel-ai/vercel-ai-sdk",
+  mastra: "@ratel-ai/mastra",
+  "openai-agents": "@ratel-ai/openai-agents",
+  langgraph: "@ratel-ai/langgraph",
+};
+
 function sdkPackages(project: Project): string[] {
-  if (project.framework === "ai-sdk") return ["@ratel-ai/sdk", "@ratel-ai/vercel-ai-sdk"];
-  return ["@ratel-ai/sdk"];
+  const adapter = ADAPTER_PACKAGE[project.framework];
+  return adapter ? ["@ratel-ai/sdk", adapter] : ["@ratel-ai/sdk"];
 }
 
+const ENTRY_HEAD =
+  "// The entry of the agent on Ratel, written by ratel init. It answers each Ratel run.";
+const FAKES_NOTE =
+  "// Each run sets the mode of each tool: simulated answers from its fake, and never runs it.";
+
 function nodeEntry(project: Project): string {
+  if (project.framework === "mastra") {
+    return `${ENTRY_HEAD}
+import { Agent } from "@mastra/core/agent";
+import { serve } from "@ratel-ai/sdk/serve";
+import { sandboxTools } from "@ratel-ai/mastra/serve";
+
+// TODO: import your model, instructions and tools (a record of createTool tools).
+// import { instructions, model, tools } from "./src/agent.ts";
+
+${FAKES_NOTE}
+const agent = new Agent({
+  id: "${project.name}",
+  name: "${project.name}",
+  instructions,
+  model,
+  tools: sandboxTools(tools, { fakes: {} }),
+});
+
+serve(async ({ input }) => {
+  const message = typeof input === "string" ? input : (input as { message: string }).message;
+  const result = await agent.generate(message);
+  return { reply: result.text };
+});
+`;
+  }
+  if (project.framework === "openai-agents") {
+    return `${ENTRY_HEAD}
+import { Agent, run } from "@openai/agents";
+import { recordUsage, serve } from "@ratel-ai/sdk/serve";
+import { sandboxTools } from "@ratel-ai/openai-agents/serve";
+
+// TODO: import your instructions and tools (function tools).
+// import { instructions, tools } from "./src/agent.ts";
+
+${FAKES_NOTE}
+const agent = new Agent({ name: "${project.name}", instructions, tools: sandboxTools(tools, { fakes: {} }) });
+
+serve(async ({ input }) => {
+  const message = typeof input === "string" ? input : (input as { message: string }).message;
+  const result = await run(agent, message);
+  const usage = result.state.usage;
+  recordUsage({ inputTokens: usage.inputTokens, outputTokens: usage.outputTokens });
+  return { reply: result.finalOutput };
+});
+`;
+  }
+  if (project.framework === "langgraph") {
+    return `${ENTRY_HEAD}
+import { createReactAgent } from "@langchain/langgraph/prebuilt";
+import { serve } from "@ratel-ai/sdk/serve";
+import { sandboxTools } from "@ratel-ai/langgraph/serve";
+
+// TODO: import your chat model and your tools (LangChain tools), or build your own graph with
+// sandboxTools(tools) in its ToolNode.
+// import { llm, tools } from "./src/agent.ts";
+
+${FAKES_NOTE}
+const agent = createReactAgent({ llm, tools: sandboxTools(tools, { fakes: {} }) });
+
+serve(async ({ input }) => {
+  const message = typeof input === "string" ? input : (input as { message: string }).message;
+  const { messages } = await agent.invoke({ messages: [{ role: "user", content: message }] });
+  return { reply: messages.at(-1)?.content };
+});
+`;
+  }
   if (project.framework === "ai-sdk") {
     return `// The entry of the agent on Ratel, written by ratel init. It answers each Ratel run.
 import { recordUsage, serve } from "@ratel-ai/sdk/serve";
