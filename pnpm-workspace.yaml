@@ -4,6 +4,7 @@ packages:
   - 'src/adapters/ts-mastra'
   - 'src/adapters/ts-eve'
   - 'src/adapters/ts-openai-agents'
+  - 'src/adapters/ts-langgraph'
   - 'src/telemetry/ts'
   - 'src/rankers/ts'
   - 'src/cli/ts'

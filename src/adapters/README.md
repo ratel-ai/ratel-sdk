@@ -9,6 +9,7 @@ Directories are language-prefixed (`ts-*`, `py-*`) since a framework gets one ad
 - `ts-vercel-ai-sdk/` — [`@ratel-ai/vercel-ai-sdk`](ts-vercel-ai-sdk/README.md): the [Vercel AI SDK](https://sdk.vercel.ai) (`ai@^5 || ^6 || ^7`) adapter, plus `RatelOtelIntegration` on a separate `./otel` entrypoint (`ai@7` telemetry) and `sandboxTools` for Ratel sandboxes on `./serve`.
 - `ts-eve/` — [`@ratel-ai/eve`](ts-eve/README.md): the [eve](https://www.npmjs.com/package/eve) adapter for Ratel sandboxes. One auth line in the eve channel, and the `ratel-eve` entry starts `eve start` and answers the run contract. Tool modes go through eve tool stubs.
 - `ts-openai-agents/` — [`@ratel-ai/openai-agents`](ts-openai-agents/README.md): the [OpenAI Agents SDK](https://www.npmjs.com/package/@openai/agents) adapter. `sandboxTools` on `./serve` applies the tool modes of a Ratel sandbox run to its function tools.
+- `ts-langgraph/` — [`@ratel-ai/langgraph`](ts-langgraph/README.md): the [LangGraph](https://www.npmjs.com/package/@langchain/langgraph) and LangChain adapter. `sandboxTools` on `./serve` applies the tool modes of a Ratel sandbox run to LangChain tools.
 - `ts-mastra/` — [`@ratel-ai/mastra`](ts-mastra/README.md): the [Mastra](https://mastra.ai) (`@mastra/core`) adapter, plus experimental retrieval-experiment joins on its separate `./observability` entrypoint, and `sandboxTools` for Ratel sandboxes on `./serve`.
 
 ## Build & test
