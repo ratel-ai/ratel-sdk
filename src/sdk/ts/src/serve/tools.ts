@@ -2,12 +2,16 @@ import { tool } from "./tool.js";
 
 /** A tool of a framework whose `execute(input, ...context)` the framework calls. */
 export interface ExecutableTool {
+  /** The function that the framework calls with the input of the tool and its own context. */
   // biome-ignore lint/suspicious/noExplicitAny: each framework types the input and the context.
   execute?: (input: any, ...rest: any[]) => unknown;
 }
 
+/** The input of a tool: the first argument of its `execute`. */
 // biome-ignore lint/suspicious/noExplicitAny: matches the execute of any framework tool.
-type InputOf<T> = T extends { execute?: (input: infer I, ...rest: any[]) => unknown } ? I : never;
+export type InputOf<T> = T extends { execute?: (input: infer I, ...rest: any[]) => unknown }
+  ? I
+  : never;
 
 /** The fake of a tool in mode `simulated`: a function of its input, or a fixed answer. */
 export type Fake<T> = ((input: InputOf<T>) => unknown) | string | number | boolean | null | object;

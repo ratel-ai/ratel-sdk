@@ -38,6 +38,7 @@ export {
   type ExecutableTool,
   type Fake,
   type Fakes,
+  type InputOf,
   type ToolModesOptions,
   withToolModes,
 } from "./tools.js";
