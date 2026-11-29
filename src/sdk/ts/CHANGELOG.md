@@ -6,9 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-29
+
 ### Added
 
 - **`@ratel-ai/sdk/serve` (experimental).** `serve(run)` makes the Docker image of an agent answer the Ratel run contract `protocol/sandbox/v1`: `GET /ratel/health` and `POST /ratel/run` on `$PORT`. `tool(name, {execute, fake})` applies the tool mode of each run (`simulated`, `recorded`, `live`) and records each call. The subpath uses Node built-ins only and never loads the native addon.
+- **`PlatformError.body`.** A `PlatformError` from a refused request now has the parsed JSON body of the response in `body`, or `null` when there is none.
+
+### Fixed
+
+- **Concurrent saves of a local intent graph file no longer lose updates.** A save now takes a lock file at `<path>.lock` for the revision check and the write. A second writer with an old revision gets `StaleIntentGraphError` and does not overwrite the first write. A save that waits more than 5 seconds for the lock fails with an error that names the lock and its owner. A lock from a crashed process on the same host is removed. This applies to local file storage only: S3 storage does not change.
 
 ### Documentation
 

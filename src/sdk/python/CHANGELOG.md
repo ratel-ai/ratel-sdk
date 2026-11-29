@@ -6,9 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-29
+
 ### Added
 
 - **`ratel_ai.serve`: run a Python agent image on Ratel.** `serve(run)` answers the run contract of `protocol/sandbox/v1` (`GET /ratel/health`, `POST /ratel/run`) on `$PORT`, with the same behavior as `@ratel-ai/sdk/serve`. `tool(name, execute=..., fake=...)` applies the mode of each run: `simulated` answers from `fake`, `recorded` from the fixture with the same normalized arguments, `live` from `execute`. The response lists each call with its mode, and the values of the secrets in `$RATEL_SECRET_NAMES` are redacted. `run` can be sync or async. The module uses the standard library only and never loads the native module. See `examples/sandbox-python-agent`.
+
+### Fixed
+
+- **Concurrent saves of a local intent graph file no longer lose updates.** A save now takes a lock file at `<path>.lock` for the revision check and the write. A second writer with an old revision gets `StaleIntentGraphError` and does not overwrite the first write. A save that waits more than 5 seconds for the lock fails with an error that names the lock and its owner. A lock from a crashed process on the same host is removed. This applies to local file storage only: S3 storage does not change. The lock, the revision check and the write run in one worker thread, so a cancelled task does not release the lock during the write.
 
 ## [0.14.0] - 2026-11-26
 
