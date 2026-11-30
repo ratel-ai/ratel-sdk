@@ -9,9 +9,10 @@ on:
   pull_request:
 permissions:
   contents: read
-# One run of a branch at a time: the evals of main always read the version of their own commit.
+# One run of this workflow per branch at a time: the evals of main read the version of their own
+# commit. `workflow_ref` names the file and the branch: one workflow per agent has its own group.
 concurrency:
-  group: ratel-${{ github.ref }}
+  group: ${{ github.workflow_ref }}
   cancel-in-progress: false
 env:
   # The ratel.yaml of the agent, from the root of the repository.

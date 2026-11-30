@@ -204,6 +204,8 @@ describe("the workflow template", () => {
   it("reads the code only, and runs one workflow of a branch at a time", () => {
     expect(workflow.permissions).toEqual({ contents: "read" });
     expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression
+    expect(workflow.concurrency.group).toBe("${{ github.workflow_ref }}");
   });
 
   it("runs the evals of the version this commit pushed, against the baseline, on main only", () => {
