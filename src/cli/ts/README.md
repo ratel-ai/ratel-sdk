@@ -96,7 +96,7 @@ to `git`:
   Ratel runs every eval.
 - **Merge commits:** a pull request's job must check out the pull request's head, not the merge
   commit GitHub checks out by default (`ref:` above). `--ci` stops with a usage error otherwise.
-- **Forks:** GitHub gives no secrets to a fork's workflow, so a fork's pull request does not push.
+- **Forks:** GitHub gives no secrets to a fork's workflow, so a fork's pull request cannot push. The workflow of `ratel init --ci` skips it.
 - **Outside Actions:** `--ci` anywhere else is a usage error, and nothing is built.
 
 ## `ratel init --ci`
@@ -111,15 +111,21 @@ has two jobs:
 
 | Job | When | Command |
 |---|---|---|
-| `push` | Each pull request and each push to `main` | `ratel push --ci -f "$RATEL_CONFIG"` |
-| `evals` | Each push to `main`, after `push` | `ratel eval run --version latest --compare-baseline -f "$RATEL_CONFIG"` |
+| `push` | Each pull request and each push to `main` | `ratel push --ci --json -f "$RATEL_CONFIG"` |
+| `evals` | Each push to `main`, after `push` | `ratel eval run --version <the pushed version> --compare-baseline -f "$RATEL_CONFIG"` |
 
-Both jobs read the secret `RATEL_API_KEY` of the repository. The `evals` job is a CI check: a
+Both jobs read the secret `RATEL_API_KEY` of the repository. The workflow reads the code only
+(`permissions: contents: read`) and runs one workflow of a branch at a time, so the evals of a
+commit on `main` run on the version that this commit pushed. A pull request from a fork or from
+Dependabot gets no secrets, so the `push` job skips it. The `evals` job is a CI check: a
 regression from the baseline fails it. It is separate from the before/after that Ratel runs on a
 pull request.
 
 - **An existing file:** the command does not replace `.github/workflows/ratel.yml`. Add `--force`.
-- **Outside the repository:** a `-f` outside the folder of the command is a usage error.
+- **Outside the root:** in a git repository, run it from the root: GitHub reads only the root's
+  `.github/workflows`. A `-f` outside the folder of the command is a usage error.
+- **Paths:** the path of `ratel.yaml` may hold letters, digits, spaces and `. _ / -` only. GitHub
+  would read `${{` as an expression, and a shell would read `$` and quotes.
 - **`--print-prompt`:** prints [`templates/setup-prompt.md`](templates/setup-prompt.md) with the
   folder of `-f`, and writes nothing. Give the text to a coding agent: it writes `ratel.yaml` and
   the Dockerfile, exposes the agent with `serve()`, adds the workflow and checks it with

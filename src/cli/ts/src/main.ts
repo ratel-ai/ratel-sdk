@@ -24,7 +24,7 @@ export const USAGE = `Usage:
                     [--tool name=mode]... [--fixtures @file] [--json]
   ratel run [-f ratel.yaml] [--version id] [--input json|@file] [--param name=value]...
             [--tool name=mode]... [--json]
-  ratel init --ci [-f ratel.yaml] [--force] [--print-prompt]
+  ratel init --ci [-f ratel.yaml] [--force] [--print-prompt] [--json]
   ratel eval run --help
   ratel eval baseline pin <experiment-id> [--json]
 

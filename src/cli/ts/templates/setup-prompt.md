@@ -53,7 +53,7 @@ The agent is in the folder `{{agent_folder}}`. In these steps, "the folder" is t
 1. Run this command from the root of the repository:
 
    ```sh
-   npx @ratel-ai/cli init --ci -f {{agent_folder}}/ratel.yaml
+   npx @ratel-ai/cli init --ci -f "{{agent_folder}}/ratel.yaml"
    ```
 
 2. The command writes `.github/workflows/ratel.yml`. Do not change its jobs.
@@ -65,7 +65,7 @@ The agent is in the folder `{{agent_folder}}`. In these steps, "the folder" is t
 1. Run this command from the root of the repository:
 
    ```sh
-   npx @ratel-ai/cli run --local -f {{agent_folder}}/ratel.yaml
+   npx @ratel-ai/cli run --local -f "{{agent_folder}}/ratel.yaml"
    ```
 
 2. The command builds the image, starts it and sends the example input.

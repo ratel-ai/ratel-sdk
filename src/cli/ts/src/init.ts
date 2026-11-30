@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, posix, relative, sep } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { stringify } from "yaml";
 import { CliError, EXIT, UsageError } from "./errors.js";
 
@@ -23,6 +24,11 @@ export const WORKFLOW_PATH = posix.join(".github", "workflows", "ratel.yml");
 const TEMPLATES = new URL("../templates/", import.meta.url);
 const CONFIG_LINE = /^( {2}RATEL_CONFIG: ).*$/m;
 const AGENT_FOLDER = /\{\{agent_folder\}\}/g;
+/**
+ * The characters of a path that the workflow and the prompt may hold. GitHub reads `${{` in a
+ * workflow as an expression, and a shell reads `$`, quotes and new lines: refuse them.
+ */
+const SAFE_PATH = /^[A-Za-z0-9._/ -]+$/;
 
 /**
  * `ratel init --ci`: write `.github/workflows/ratel.yml` (never over a file, unless `force`), or,
@@ -32,6 +38,7 @@ export function init(options: InitOptions): InitResult {
   if (!options.ci)
     throw new UsageError("ratel init needs --ci: it sets up the GitHub Actions workflow.");
   const config = configFromRoot(options.cwd, options.file);
+  if (!options.printPrompt) requireRepositoryRoot(options.cwd);
   if (options.printPrompt) {
     const folder = posix.dirname(config);
     return { kind: "prompt", text: setupPrompt(folder) };
@@ -58,25 +65,67 @@ export function workflowTemplate(config: string): string {
 
 /** The setup prompt of the template, for the agent in `folder` (from the root). */
 export function setupPrompt(folder: string): string {
-  return template("setup-prompt.md").replace(AGENT_FOLDER, folder);
+  return template("setup-prompt.md").replace(AGENT_FOLDER, () => folder);
 }
 
 export function initReport(result: InitResult): string {
   if (result.kind === "prompt") return result.text;
-  return `Wrote ${result.path}.\nAdd the secret RATEL_API_KEY to the repository: Settings > Secrets and variables > Actions.\n`;
+  return `Wrote ${result.path}.\nThe workflow reads the repository secret RATEL_API_KEY. The setup on Ratel sets it, or add it in Settings > Secrets and variables > Actions.\n`;
 }
 
 function template(name: string): string {
   return readFileSync(new URL(name, TEMPLATES), "utf8");
 }
 
-/** The path of `file` from `cwd`, with `/`. A file outside `cwd` is a usage error. */
+/**
+ * The path of `file` from `cwd`, with `/`. A file outside `cwd`, or a path with characters that
+ * GitHub or a shell would read, is a usage error. Symlinks resolve first: `/var` and
+ * `/private/var` are the same folder.
+ */
 function configFromRoot(cwd: string, file: string): string {
-  const path = relative(cwd, isAbsolute(file) ? file : join(cwd, file));
-  if (path === "" || path.startsWith("..") || isAbsolute(path)) {
+  const root = realpathSync(cwd);
+  const path = relative(root, realPath(isAbsolute(file) ? file : join(cwd, file)));
+  const outside = path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+  if (path === "" || outside) {
     throw new UsageError(
       `-f ${file}: the ratel.yaml must be in this repository (run from its root).`,
     );
   }
-  return path.split(sep).join(posix.sep);
+  const posixPath = path.split(sep).join(posix.sep);
+  if (!SAFE_PATH.test(posixPath)) {
+    throw new UsageError(
+      `-f ${file}: use only letters, digits, spaces and . _ / - in the path of ratel.yaml.`,
+    );
+  }
+  return posixPath;
+}
+
+/** The real path of `path`: of its nearest folder that exists, with the rest added. */
+function realPath(path: string): string {
+  const absolute = resolve(path);
+  if (existsSync(absolute)) return realpathSync(absolute);
+  const parent = dirname(absolute);
+  return parent === absolute ? absolute : join(realPath(parent), basename(absolute));
+}
+
+/**
+ * GitHub runs only the workflows at the root of the repository. In a git repository, `cwd` must
+ * be its root. Outside git (or without git) there is nothing to check.
+ */
+function requireRepositoryRoot(cwd: string): void {
+  let top: string;
+  try {
+    top = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return;
+  }
+  if (realpathSync(top) !== realpathSync(cwd)) {
+    throw new UsageError(
+      `Run ratel init --ci from the root of the repository (${top}): GitHub reads only its .github/workflows.`,
+    );
+  }
 }

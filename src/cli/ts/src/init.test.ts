@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -19,10 +28,10 @@ beforeEach(() => {
   err = "";
 });
 
-function ratel(argv: string[]) {
+function ratel(argv: string[], at: string = cwd) {
   return main(argv, {
     env: {},
-    cwd,
+    cwd: at,
     stdout: (text) => {
       out += text;
     },
@@ -96,7 +105,7 @@ describe("ratel init --ci", () => {
 
     expect(code).toBe(0);
     expect(out).toBe(setupPrompt("agents/support"));
-    expect(out).toContain("npx @ratel-ai/cli init --ci -f agents/support/ratel.yaml");
+    expect(out).toContain('npx @ratel-ai/cli init --ci -f "agents/support/ratel.yaml"');
     expect(out).not.toContain("{{");
     expect(existsSync(join(cwd, WORKFLOW))).toBe(false);
   });
@@ -108,6 +117,53 @@ describe("ratel init --ci", () => {
     expect(existsSync(join(cwd, WORKFLOW))).toBe(false);
   });
 
+  it("refuses a run from a subfolder of a git repository: GitHub reads only the root's workflows", async () => {
+    execFileSync("git", ["init", "-q"], { cwd });
+    const sub = join(cwd, "agents");
+    mkdirSync(sub);
+    const code = await ratel(["init", "--ci"], sub);
+
+    expect(code).toBe(2);
+    expect(err).toContain("root");
+    expect(existsSync(join(sub, WORKFLOW))).toBe(false);
+    expect(await ratel(["init", "--ci", "-f", "agents/ratel.yaml"])).toBe(0);
+  });
+
+  it("takes an absolute -f inside the root, also when the folder is reached through a symlink", async () => {
+    const real = realpathSync(cwd);
+    const link = join(mkdtempSync(join(tmpdir(), "ratel-link-")), "repo");
+    symlinkSync(real, link);
+    const code = await ratel(["init", "--ci", "-f", join(real, "agents/a/ratel.yaml")], link);
+
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    const workflow = parse(readFileSync(join(real, WORKFLOW), "utf8")) as Workflow;
+    expect(workflow.env.RATEL_CONFIG).toBe("agents/a/ratel.yaml");
+  });
+
+  it("takes a folder whose name starts with two dots", async () => {
+    expect(await ratel(["init", "--ci", "-f", "..agents/ratel.yaml"])).toBe(0);
+  });
+
+  it("refuses a path that GitHub or a shell would read as code", async () => {
+    for (const file of [
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression is the test
+      "${{ github.token }}/ratel.yaml",
+      "a$(id)/ratel.yaml",
+      'a"b/ratel.yaml',
+      "a\nb/ratel.yaml",
+    ]) {
+      err = "";
+      expect(await ratel(["init", "--ci", "-f", file]), file).toBe(2);
+      expect(await ratel(["init", "--ci", "--print-prompt", "-f", file]), file).toBe(2);
+    }
+    expect(existsSync(join(cwd, WORKFLOW))).toBe(false);
+  });
+
+  it("puts a folder with $& in the prompt as it is", () => {
+    expect(setupPrompt("a$&b")).toContain("a$&b/ratel.yaml");
+  });
+
   it("refuses init without --ci", async () => {
     const code = await ratel(["init"]);
 
@@ -117,7 +173,10 @@ describe("ratel init --ci", () => {
 });
 
 describe("the workflow template", () => {
-  const workflow = parse(workflowTemplate("agents/a b/ratel.yaml")) as Workflow;
+  const workflow = parse(workflowTemplate("agents/a b/ratel.yaml")) as Workflow & {
+    permissions: Record<string, string>;
+    concurrency: { group: string; "cancel-in-progress": boolean };
+  };
 
   it("is valid YAML that keeps the path of ratel.yaml", () => {
     expect(workflow.env.RATEL_CONFIG).toBe("agents/a b/ratel.yaml");
@@ -127,39 +186,57 @@ describe("the workflow template", () => {
     expect(workflow.on.push.branches).toEqual(["main"]);
     expect(workflow.on).toHaveProperty("pull_request");
     const push = workflow.jobs.push;
-    expect(push.if).toBeUndefined();
+    // GitHub gives no secrets to a fork's or Dependabot's pull request: the job skips them.
+    expect(push.if).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+    expect(push.if).toContain("dependabot[bot]");
     expect(push.steps[0].with).toEqual({
       "fetch-depth": 0,
       // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression
       ref: "${{ github.event.pull_request.head.sha || github.sha }}",
     });
-    expect(push.steps[1].run).toBe('npx @ratel-ai/cli push --ci -f "$RATEL_CONFIG"');
+    expect(push.steps[1].run).toContain('npx @ratel-ai/cli push --ci --json -f "$RATEL_CONFIG"');
+    expect((push as { outputs?: Record<string, string> }).outputs).toEqual({
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression
+      version: "${{ steps.push.outputs.version }}",
+    });
   });
 
-  it("runs the evals against the baseline on main only, after the push", () => {
+  it("reads the code only, and runs one workflow of a branch at a time", () => {
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
+  });
+
+  it("runs the evals of the version this commit pushed, against the baseline, on main only", () => {
     const evals = workflow.jobs.evals;
     expect(evals.needs).toBe("push");
     expect(evals.if).toBe("github.event_name == 'push'");
     expect(evals.steps[1].run).toBe(
-      'npx @ratel-ai/cli eval run --version latest --compare-baseline -f "$RATEL_CONFIG"',
+      'npx @ratel-ai/cli eval run --version "$RATEL_VERSION" --compare-baseline -f "$RATEL_CONFIG"',
     );
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression
+    expect(evals.steps[1].env?.RATEL_VERSION).toBe("${{ needs.push.outputs.version }}");
   });
 
   it("gives RATEL_API_KEY from the secrets to each CLI step", () => {
     for (const job of Object.values(workflow.jobs)) {
-      const step = job.steps.find((s) => s.run?.startsWith("npx @ratel-ai/cli"));
+      const step = job.steps.find((s) => s.run?.includes("npx @ratel-ai/cli"));
       // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression
-      expect(step?.env).toEqual({ RATEL_API_KEY: "${{ secrets.RATEL_API_KEY }}" });
+      expect(step?.env?.RATEL_API_KEY).toBe("${{ secrets.RATEL_API_KEY }}");
     }
   });
 
   it("uses only commands and flags that the CLI has", async () => {
     for (const job of Object.values(workflow.jobs)) {
-      for (const step of job.steps.filter((s) => s.run?.startsWith("npx @ratel-ai/cli"))) {
-        const argv = (step.run ?? "")
+      const lines = job.steps.flatMap((s) => (s.run ?? "").split("\n"));
+      for (const line of lines.filter((l) => l.trim().startsWith("npx @ratel-ai/cli"))) {
+        const argv = line
+          .trim()
+          .replace(/ >.*$/, "")
           .replace("npx @ratel-ai/cli ", "")
           .replace('"$RATEL_CONFIG"', "ratel.yaml")
+          .replace('"$RATEL_VERSION"', "v1")
           .split(" ");
+        const step = { run: line };
         // --help stops before any call: the exit code is 0 only when each flag parses.
         out = "";
         err = "";
