@@ -14,7 +14,7 @@ import pytest
 
 from ratel_ai.serve import RunArgs, ServeHandle, ToolCallError, simulate, start_server, tool
 
-Reply = tuple[int, Any]
+Reply = tuple[Any, ...]
 
 
 class FakeRatel:
@@ -35,13 +35,27 @@ class FakeRatel:
                         "body": json.loads(self.rfile.read(length)),
                     }
                 )
-                status, body = owner.replies[min(len(owner.seen), len(owner.replies)) - 1]
+                reply = owner.replies[min(len(owner.seen), len(owner.replies)) - 1]
+                status, body = reply[0], reply[1]
+                headers = reply[2] if len(reply) > 2 else {}
                 data = json.dumps(body).encode()
                 self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
                 self.send_header("content-type", "application/json")
                 self.send_header("content-length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+
+            def do_GET(self) -> None:  # noqa: N802
+                # A followed redirect of a POST arrives as a GET: record it too.
+                owner.seen.append(
+                    {"path": self.path, "authorization": self.headers.get("authorization")}
+                )
+                self.send_response(200)
+                self.send_header("content-length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
 
             def log_message(self, *args: Any) -> None:
                 pass
@@ -185,3 +199,17 @@ def test_fails_after_two_5xx_and_without_the_variables(
     monkeypatch.delenv("RATEL_BASE_URL")
     response = run_once(lambda args: guarded(lambda: lookup_order(order_id="A1")))
     assert response["output"] == {"error": "no_simulator"}
+
+
+def test_never_follows_a_redirect_with_the_run_token(
+    ratel: Callable[[list[Reply]], FakeRatel],
+) -> None:
+    other = FakeRatel([(200, {"result": "from elsewhere"})])
+    try:
+        port = other.server.server_address[1]
+        ratel([(302, {}, {"Location": f"http://localhost:{port}/steal"})])
+        response = run_once(lambda args: guarded(lambda: lookup_order(order_id="A1")))
+        assert response["output"] == {"error": "simulator_failed"}
+        assert other.seen == []
+    finally:
+        other.close()

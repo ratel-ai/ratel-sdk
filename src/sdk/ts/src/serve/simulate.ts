@@ -22,7 +22,8 @@ export interface SimulateOptions {
  * In mode `simulated`, the call goes to `POST $RATEL_BASE_URL/sandbox-runs/<runId>/simulate` with
  * the run token (`$RATEL_API_KEY`), which Ratel sets in the container of each run. Ratel answers
  * with a recorded result of the same arguments, else with its model. A request has 30 seconds and
- * one retry after a network error, a timeout or a 5xx. Errors (a {@link ToolCallError}):
+ * one retry after a network error, a timeout or a 5xx, so one call can take a little over 60
+ * seconds. A redirect is never followed. Errors (a {@link ToolCallError}):
  * `simulator_budget` when today's budget of the organization is used (429), `no_simulator`
  * outside a run or without the two variables, `simulator_failed` for any other failure.
  */
@@ -53,7 +54,10 @@ export function simulate<A = Record<string, unknown>, R = unknown>(
       message?: string;
     } | null;
     if (res.ok && answer && "result" in answer) return answer.result as R;
-    const reason = answer?.message ?? `Ratel's simulator answered ${res.status}.`;
+    const reason =
+      typeof answer?.message === "string"
+        ? answer.message
+        : `Ratel's simulator answered ${res.status}.`;
     if (res.status === 429) {
       throw new ToolCallError(
         "simulator_budget",
@@ -76,9 +80,13 @@ async function postWithRetry(url: string, token: string, body: string, name: str
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body,
         signal: AbortSignal.timeout(TIMEOUT_MS),
+        // The run token goes to RATEL_BASE_URL only: a redirect is an answer, not a new request.
+        redirect: "manual",
       });
       if (res.status < 500 || attempt === 1) return res;
       failure = new Error(`Ratel's simulator answered ${res.status}.`);
+      // Free the connection before the retry.
+      await res.body?.cancel().catch(() => undefined);
     } catch (error) {
       failure = error;
     }

@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import http.client
 import inspect
 import json
 import os
@@ -289,7 +290,8 @@ def simulate(description: str | None = None, schema: Any = None) -> Callable[...
     `POST $RATEL_BASE_URL/sandbox-runs/<run_id>/simulate` with the run token (`$RATEL_API_KEY`),
     which Ratel sets in the container of each run. Ratel answers with a recorded result of the
     same arguments, else with its model. A request has 30 seconds and one retry after a network
-    error, a timeout or a 5xx. Errors (a `ToolCallError`): `simulator_budget` when today's budget
+    error, a timeout or a 5xx, so one call can take a little over 60 seconds. A redirect is never
+    followed. Errors (a `ToolCallError`): `simulator_budget` when today's budget
     of the organization is used (429), `no_simulator` outside a run or without the two variables,
     `simulator_failed` for any other failure.
 
@@ -624,6 +626,16 @@ class _ToolCall:
 _SIMULATE_TIMEOUT_S = 30
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer, not a new request: the run token goes to RATEL_BASE_URL only."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_simulator_opener = urllib.request.build_opener(_NoRedirect)
+
+
 class _Simulated:
     """The fake handler of `simulate`. `tool` calls `ask` with the call in place of the fake."""
 
@@ -670,13 +682,13 @@ def _post_with_retry(url: str, token: str, body: bytes, name: str) -> tuple[int,
             headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=_SIMULATE_TIMEOUT_S) as response:
+            with _simulator_opener.open(request, timeout=_SIMULATE_TIMEOUT_S) as response:
                 return response.status, _read_json(response.read())
         except urllib.error.HTTPError as error:
             if error.code < 500 or attempt == 1:
                 return error.code, _read_json(error.read())
             failure = error
-        except (urllib.error.URLError, OSError) as error:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
             failure = error
     raise ToolCallError("simulator_failed", f"The tool {name} was not simulated: {failure}")
 

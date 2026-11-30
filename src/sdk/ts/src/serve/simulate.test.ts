@@ -20,7 +20,9 @@ afterEach(async () => {
 });
 
 /** A stand-in for Ratel's simulate route: answers each request with the next reply. */
-async function fakeRatel(replies: Array<{ status: number; body: unknown }>) {
+async function fakeRatel(
+  replies: Array<{ status: number; body: unknown; headers?: Record<string, string> }>,
+) {
   const seen: Seen[] = [];
   const server: Server = createServer(async (req: IncomingMessage, res) => {
     let text = "";
@@ -35,7 +37,7 @@ async function fakeRatel(replies: Array<{ status: number; body: unknown }>) {
       status: 500,
       body: {},
     };
-    res.writeHead(reply.status, { "content-type": "application/json" });
+    res.writeHead(reply.status, { "content-type": "application/json", ...reply.headers });
     res.end(JSON.stringify(reply.body));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -138,5 +140,22 @@ describe("simulate", () => {
     expect(seen).toHaveLength(2);
     vi.stubEnv("RATEL_BASE_URL", "");
     expect((await run({ orderId: "A1" })).output).toEqual({ error: "no_simulator" });
+  });
+
+  it("never follows a redirect: the run token stays with RATEL_BASE_URL", async () => {
+    const elsewhere: string[] = [];
+    const other = createServer((req, res) => {
+      elsewhere.push(String(req.headers.authorization));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ result: "from elsewhere" }));
+    });
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise((resolve) => other.close(() => resolve())));
+    const { port } = other.address() as AddressInfo;
+    await fakeRatel([
+      { status: 307, body: {}, headers: { location: `http://localhost:${port}/steal` } },
+    ]);
+    expect((await run({ orderId: "A1" })).output).toEqual({ error: "simulator_failed" });
+    expect(elsewhere).toEqual([]);
   });
 });
