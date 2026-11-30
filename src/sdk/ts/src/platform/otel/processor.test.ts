@@ -1,7 +1,16 @@
 import { context, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
 import { BasicTracerProvider, InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
-import { describe, expect, it, vi } from "vitest";
+import { COMMIT_ENV_VARS } from "@ratel-ai/telemetry";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXPERIMENT_BAGGAGE_PREFIX, RatelSpanProcessor } from "./processor.js";
+
+// CI sets GITHUB_SHA: clear every commit variable, so no span gets `vcs.ref.head.revision` here.
+beforeEach(() => {
+  for (const name of COMMIT_ENV_VARS) vi.stubEnv(name, "");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 /**
  * A host-owned provider with the Ratel processor as a tenant — the only wiring the
