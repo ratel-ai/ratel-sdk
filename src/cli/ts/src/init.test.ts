@@ -175,7 +175,7 @@ describe("ratel init --ci", () => {
 describe("the workflow template", () => {
   const workflow = parse(workflowTemplate("agents/a b/ratel.yaml")) as Workflow & {
     permissions: Record<string, string>;
-    concurrency: { group: string; "cancel-in-progress": boolean };
+    concurrency?: unknown;
   };
 
   it("is valid YAML that keeps the path of ratel.yaml", () => {
@@ -201,11 +201,10 @@ describe("the workflow template", () => {
     });
   });
 
-  it("reads the code only, and runs one workflow of a branch at a time", () => {
+  it("reads the code only, and cancels no run: each commit of main gets its evals", () => {
     expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression
-    expect(workflow.concurrency.group).toBe("${{ github.workflow_ref }}");
+    // A concurrency group keeps one pending run and cancels the others.
+    expect(workflow.concurrency).toBeUndefined();
   });
 
   it("runs the evals of the version this commit pushed, against the baseline, on main only", () => {
