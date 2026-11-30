@@ -95,7 +95,10 @@ export class RatelSpanProcessor implements SpanProcessor {
     copyExperimentBaggage(span, parentContext);
     // Every span, not only the root: the signal filter drops a host's root span (an
     // `ai.streamText` wrapper), and Ratel reads the commit from the spans it receives.
-    if (this.commit) span.setAttribute(VCS_REF_HEAD_REVISION, this.commit);
+    // A commit the host set on the span wins.
+    if (this.commit && span.attributes[VCS_REF_HEAD_REVISION] === undefined) {
+      span.setAttribute(VCS_REF_HEAD_REVISION, this.commit);
+    }
     this.inner.onStart(span, parentContext);
   }
 

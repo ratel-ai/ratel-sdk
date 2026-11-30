@@ -70,6 +70,20 @@ describe("RatelSpanProcessor — the running commit", () => {
     expect(await exported()).toEqual(["abcdef1", "abcdef1"]);
   });
 
+  it("keeps a commit the host set on the span", async () => {
+    vi.stubEnv("GITHUB_SHA", SHA);
+    const exporter = new InMemorySpanExporter();
+    const provider = new BasicTracerProvider({
+      spanProcessors: [new RatelSpanProcessor({ exporter, spanFilter: () => true })],
+    });
+    provider
+      .getTracer("test")
+      .startSpan("chat", { attributes: { [VCS_REF_HEAD_REVISION]: "deadbeefcafe" } })
+      .end();
+    await provider.forceFlush();
+    expect(exporter.getFinishedSpans()[0].attributes[VCS_REF_HEAD_REVISION]).toBe("deadbeefcafe");
+  });
+
   it("sends nothing new with no commit variable", async () => {
     expect(await exported()).toEqual([undefined, undefined]);
   });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AuthOutcome,
   CAPTURE_CONTENT_ENV,
+  COMMIT_ENV_VARS,
   EXECUTE_TOOL,
   EXPERIMENTAL_CATALOG_DEFINITIONS_ENV,
   ExperimentArmOutcome,
@@ -101,6 +102,7 @@ import {
   RATEL_UPSTREAM_TRANSPORT,
   SEMCONV_VERSION,
   SearchTarget,
+  VCS_REF_HEAD_REVISION,
 } from "./index.js";
 
 describe("ratel telemetry vocabulary", () => {
@@ -111,6 +113,19 @@ describe("ratel telemetry vocabulary", () => {
   it("gates content capture on the ecosystem instrumentation env var", () => {
     expect(CAPTURE_CONTENT_ENV).toBe("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT");
     expect(EXPERIMENTAL_CATALOG_DEFINITIONS_ENV).toBe("RATEL_EXPERIMENTAL_CATALOG_DEFINITIONS");
+  });
+
+  it("pins the commit attribute and its environment variables, in order", () => {
+    expect(VCS_REF_HEAD_REVISION).toBe("vcs.ref.head.revision");
+    expect([...COMMIT_ENV_VARS]).toEqual([
+      "RATEL_COMMIT",
+      "GITHUB_SHA",
+      "VERCEL_GIT_COMMIT_SHA",
+      "RENDER_GIT_COMMIT",
+      "RAILWAY_GIT_COMMIT_SHA",
+      "HEROKU_SLUG_COMMIT",
+      "SOURCE_VERSION",
+    ]);
   });
 
   it("exports no exporter configuration: the host resolves its own endpoint and auth", async () => {

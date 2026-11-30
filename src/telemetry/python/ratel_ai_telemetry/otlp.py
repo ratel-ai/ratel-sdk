@@ -592,11 +592,11 @@ def _init_locked(
         headers=headers,
         service_name=service_name,
     )
-    attributes: dict[str, str] = {SERVICE_NAME: cfg.service_name}
+    resource = Resource.create({SERVICE_NAME: cfg.service_name})
     commit = commit_from_env()
-    if commit is not None:
-        attributes[VCS_REF_HEAD_REVISION] = commit
-    resource = Resource.create(attributes)
+    # A commit the host set (OTEL_RESOURCE_ATTRIBUTES) wins over the environment's.
+    if commit is not None and VCS_REF_HEAD_REVISION not in resource.attributes:
+        resource = resource.merge(Resource({VCS_REF_HEAD_REVISION: commit}))
     provider = TracerProvider(resource=resource)
     provider.add_span_processor(
         ratel_span_processor(

@@ -50,6 +50,13 @@ class TestInitResource:
     def test_sends_nothing_new_without_a_commit_variable(self) -> None:
         assert VCS_REF_HEAD_REVISION not in _resource_attributes()
 
+    def test_keeps_a_commit_the_host_set_on_its_resource(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "vcs.ref.head.revision=deadbeefcafe")
+        monkeypatch.setenv("GITHUB_SHA", SHA)
+        assert _resource_attributes()[VCS_REF_HEAD_REVISION] == "deadbeefcafe"
+
     def test_ignores_a_value_that_is_not_a_sha(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RATEL_COMMIT", "not-a-commit")
         assert VCS_REF_HEAD_REVISION not in _resource_attributes()
@@ -57,4 +64,12 @@ class TestInitResource:
 
 def test_constants_match_the_pin() -> None:
     assert VCS_REF_HEAD_REVISION == "vcs.ref.head.revision"
-    assert COMMIT_ENV_VARS[:2] == ("RATEL_COMMIT", "GITHUB_SHA")
+    assert COMMIT_ENV_VARS == (
+        "RATEL_COMMIT",
+        "GITHUB_SHA",
+        "VERCEL_GIT_COMMIT_SHA",
+        "RENDER_GIT_COMMIT",
+        "RAILWAY_GIT_COMMIT_SHA",
+        "HEROKU_SLUG_COMMIT",
+        "SOURCE_VERSION",
+    )

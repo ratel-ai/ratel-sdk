@@ -696,7 +696,9 @@ Each Platform feature resolves its key and URL in one place (`resolvePlatformCon
 trace to the commit that produced it. Like the experiment attributes, the other processors of the
 provider see it too.
 
-The Python SDK has two OTLP differences. With a custom traces URL and no logs setting, Python sends
+The Python SDK has three OTLP differences. Python sends the commit only on the `init()` path, on
+its resource: a host that adds `ratel_span_processor()` to its own provider sets
+`vcs.ref.head.revision` on its own Resource. With a custom traces URL and no logs setting, Python sends
 logs to the `/v1/logs` sibling of that URL, but TypeScript sends them to `${baseUrl}/logs`. With no
 API key, no base URL and no endpoint, Python raises `ValueError`, but TypeScript uses
 `https://app.ratel.sh/api/v1`.

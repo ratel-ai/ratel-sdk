@@ -91,6 +91,9 @@ logger_provider.add_log_record_processor(ratel_log_record_processor())
 _logs.set_logger_provider(logger_provider)
 ```
 
+On this path Ratel adds no commit: put `vcs.ref.head.revision` on your own `Resource` (for example
+`Resource.create({"vcs.ref.head.revision": commit})` with `commit = ratel_ai_telemetry.otlp.commit_from_env()`, when it is not `None`).
+
 Pass `span_filter=lambda _s: True` or `log_filter=lambda _r: True` (or your own predicates)
 to override the defaults. `ratel_span_exporter()` and `ratel_log_exporter()` are the bare OTLP
 exporters if you want to wire your own processors. Note that per-span filtering can orphan the

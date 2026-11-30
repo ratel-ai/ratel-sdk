@@ -49,7 +49,7 @@ export const VCS_REF_HEAD_REVISION = "vcs.ref.head.revision";
 
 /**
  * The environment variables that name the running commit, in priority order: Ratel's own, then
- * GitHub Actions, Vercel, Render, Railway, Heroku and AWS CodeBuild / Heroku builds. Only 7 to 40
+ * GitHub Actions, Vercel, Render, Railway, Heroku dynos and Heroku builds. Only 7 to 40
  * hex characters count; a variable with any other value is skipped.
  */
 export const COMMIT_ENV_VARS = [
