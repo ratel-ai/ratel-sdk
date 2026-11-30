@@ -2,7 +2,7 @@ name: Verify install
 
 # Per-unit install smoke tests (ADR-0008). Each release unit — core (crate),
 # sdk-ts (npm), sdk-py (PyPI), the framework adapters vercel-ai-sdk + mastra (npm),
-# the rankers plugin (rankers-ts on npm, rankers-py on PyPI), and the three telemetry units (telemetry-core on crates.io, telemetry-ts on
+# the rankers plugin (rankers-ts on npm, rankers-py on PyPI), the `ratel` CLI (cli on npm), and the three telemetry units (telemetry-core on crates.io, telemetry-ts on
 # npm, telemetry-py on PyPI) — is verified from its public registry with no repo
 # checkout and no local toolchain state, so a broken publish surfaces here.
 #
@@ -16,7 +16,7 @@ on:
         description: Release unit to verify
         type: choice
         default: all
-        options: [all, core, sdk-ts, sdk-py, telemetry-core, telemetry-ts, telemetry-py, vercel-ai-sdk, mastra, rankers-ts, rankers-py]
+        options: [all, core, sdk-ts, sdk-py, telemetry-core, telemetry-ts, telemetry-py, vercel-ai-sdk, mastra, rankers-ts, rankers-py, cli]
       version:
         description: Version to verify (e.g. 0.2.0-rc.2 or 0.2.0). Only applied when a single unit is selected; ignored for `all`.
         required: false
@@ -258,6 +258,64 @@ jobs:
           }
           console.log("OK", result);
           EOF
+
+  # The `ratel` CLI. No Docker and no Ratel call: the installed bin must start and
+  # print the usage of the sandbox and evals CLI. Versions of @ratel-ai/cli below
+  # 0.4.0 are another tool (the MCP gateway CLI from ratel-ai/ratel) with the same
+  # bin name, so this leg fails when `latest` is not a version from this repo.
+  verify-cli:
+    name: verify cli (npm)
+    if: github.event_name == 'schedule' || inputs.unit == 'all' || inputs.unit == 'cli'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve version
+        id: ver
+        shell: bash
+        env:
+          REQUESTED_UNIT: ${{ inputs.unit }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_TAG: ${{ inputs.tag || 'latest' }}
+        # The cron verifies `latest`. A caller can pin a version or select the
+        # `rc` tag explicitly.
+        run: |
+          set -euo pipefail
+          case "$REQUESTED_TAG" in
+            rc|latest) ;;
+            *)
+              echo "::error::tag must be rc or latest"
+              exit 2
+              ;;
+          esac
+          if [ "$REQUESTED_UNIT" = "cli" ] && [ -n "$REQUESTED_VERSION" ]; then
+            if [[ ! "$REQUESTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+              echo "::error::version must be X.Y.Z or X.Y.Z-rc.N"
+              exit 2
+            fi
+            spec="$REQUESTED_VERSION"
+          else
+            spec="$REQUESTED_TAG"
+          fi
+          printf 'spec=%s\n' "$spec" >> "$GITHUB_OUTPUT"
+      - name: Install + smoke-test the published CLI
+        shell: bash
+        run: |
+          set -e
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "@ratel-ai/cli@${{ steps.ver.outputs.spec }}"
+          help=$(npx --no-install ratel --help)
+          echo "$help"
+          for command in "ratel push" "ratel run --local" "ratel eval run"; do
+            echo "$help" | grep -qF "$command" \
+              || { echo "::error::the usage of the installed ratel bin does not name '$command'"; exit 1; }
+          done
+          npx --no-install ratel eval run --help | grep -qF "Usage: ratel eval run" \
+            || { echo "::error::ratel eval run --help did not print its usage"; exit 1; }
+          echo "OK $(node -p "require('@ratel-ai/cli/package.json').version")"
 
   # The rankers plugin (ADR-0028). No vendor is called: a plugin whose key
   # variable is unset must fail with the SDK's typed RetrieverError, which proves
