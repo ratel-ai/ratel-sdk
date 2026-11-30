@@ -41,6 +41,27 @@ export const CAPTURE_CONTENT_ENV = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_C
  */
 export const EXPERIMENTAL_CATALOG_DEFINITIONS_ENV = "RATEL_EXPERIMENTAL_CATALOG_DEFINITIONS";
 
+/**
+ * OpenTelemetry's VCS attribute: the commit that produced the running code
+ * (CONVENTIONS.md § The commit). Ratel links each trace to it.
+ */
+export const VCS_REF_HEAD_REVISION = "vcs.ref.head.revision";
+
+/**
+ * The environment variables that name the running commit, in priority order: Ratel's own, then
+ * GitHub Actions, Vercel, Render, Railway, Heroku and AWS CodeBuild / Heroku builds. Only 7 to 40
+ * hex characters count; a variable with any other value is skipped.
+ */
+export const COMMIT_ENV_VARS = [
+  "RATEL_COMMIT",
+  "GITHUB_SHA",
+  "VERCEL_GIT_COMMIT_SHA",
+  "RENDER_GIT_COMMIT",
+  "RAILWAY_GIT_COMMIT_SHA",
+  "HEROKU_SLUG_COMMIT",
+  "SOURCE_VERSION",
+] as const;
+
 // ---------------------------------------------------------------------------
 // Span names (CONVENTIONS.md, Tier 2)
 // ---------------------------------------------------------------------------

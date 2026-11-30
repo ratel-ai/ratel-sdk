@@ -34,6 +34,8 @@ import {
   type SpanExporter,
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
+import { VCS_REF_HEAD_REVISION } from "@ratel-ai/telemetry";
+import { commitFromEnv } from "./commit.js";
 import { type RatelOtlpOptions, resolveOtlpConfig } from "./config.js";
 import { ratelSignalFilter, type SpanFilter } from "./filters.js";
 
@@ -68,13 +70,16 @@ export interface RatelSpanProcessorOptions extends RatelOtlpOptions {
  * though {@link EXPERIMENT_BAGGAGE_PREFIX} copying does require the host to have one
  * registered for baggage to propagate at all.
  *
- * One deliberate cross-tenant effect: the experiment attributes are written onto the
- * span itself at `onStart`, so every processor on the shared provider sees them, not
- * just this one. That is what makes arm stamping framework-agnostic.
+ * One deliberate cross-tenant effect: the experiment attributes, and the running commit
+ * (`vcs.ref.head.revision`, when `RATEL_COMMIT`, `GITHUB_SHA` or a host's commit variable
+ * names one), are written onto the span itself at `onStart`, so every processor on the
+ * shared provider sees them, not just this one. That is what makes arm stamping
+ * framework-agnostic.
  */
 export class RatelSpanProcessor implements SpanProcessor {
   private readonly inner: SpanProcessor | undefined;
   private readonly spanFilter: SpanFilter;
+  private readonly commit: string | undefined;
 
   constructor(options: RatelSpanProcessorOptions = {}) {
     const { enabled = true, spanFilter = ratelSignalFilter, exporter, ...otlp } = options;
@@ -82,11 +87,15 @@ export class RatelSpanProcessor implements SpanProcessor {
     // Short-circuit before touching config or the environment: `enabled: false`
     // must be observably free of side effects.
     this.inner = enabled ? new BatchSpanProcessor(exporter ?? traceExporter(otlp)) : undefined;
+    this.commit = enabled ? commitFromEnv() : undefined;
   }
 
   onStart(span: Span, parentContext: Context): void {
     if (!this.inner) return;
     copyExperimentBaggage(span, parentContext);
+    // Every span, not only the root: the signal filter drops a host's root span (an
+    // `ai.streamText` wrapper), and Ratel reads the commit from the spans it receives.
+    if (this.commit) span.setAttribute(VCS_REF_HEAD_REVISION, this.commit);
     this.inner.onStart(span, parentContext);
   }
 

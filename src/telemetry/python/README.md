@@ -61,6 +61,12 @@ caller. Shutdown is terminal: OTel's global provider is set once per process, so
 still produces the actionable processor-composition error, including when it wins a registration
 race.
 
+`init()` also puts the running commit on the resource as `vcs.ref.head.revision`, so the Ratel
+Platform links each trace to the commit that produced it. It reads the first of `RATEL_COMMIT`,
+`GITHUB_SHA`, `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
+`HEROKU_SLUG_COMMIT` and `SOURCE_VERSION` that holds 7 to 40 hex characters. With none set, nothing
+new is sent.
+
 A complete, offline-runnable version (console exporter + a `ratel.search` → `execute_tool` trace)
 is in [`examples/telemetry-python`](https://github.com/ratel-ai/ratel-sdk/tree/main/examples/telemetry-python).
 
