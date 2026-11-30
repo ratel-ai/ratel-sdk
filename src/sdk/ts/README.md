@@ -690,8 +690,15 @@ Each Platform feature resolves its key and URL in one place (`resolvePlatformCon
 | `platform.timeoutMs` | — | the default of each feature (30 s for most requests) |
 | `endpoint` of `RatelSpanProcessor` | `RATEL_OTLP_ENDPOINT` | `${baseUrl}/traces` |
 | `endpoint` of `RatelLogRecordProcessor` | `RATEL_OTLP_LOGS_ENDPOINT` | `${baseUrl}/logs` |
+| the commit of each span (`vcs.ref.head.revision`) | the first of `RATEL_COMMIT`, `GITHUB_SHA`, `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_SLUG_COMMIT`, `SOURCE_VERSION` that is a sha (7 to 40 hex characters) | none: nothing is added |
 
-The Python SDK has two OTLP differences. With a custom traces URL and no logs setting, Python sends
+`RatelSpanProcessor` writes the commit on every span it starts, so the Ratel Platform links each
+trace to the commit that produced it. Like the experiment attributes, the other processors of the
+provider see it too.
+
+The Python SDK has three OTLP differences. Python sends the commit only on the `init()` path, on
+its resource: a host that adds `ratel_span_processor()` to its own provider sets
+`vcs.ref.head.revision` on its own Resource. With a custom traces URL and no logs setting, Python sends
 logs to the `/v1/logs` sibling of that URL, but TypeScript sends them to `${baseUrl}/logs`. With no
 API key, no base URL and no endpoint, Python raises `ValueError`, but TypeScript uses
 `https://app.ratel.sh/api/v1`.
@@ -1774,7 +1781,12 @@ serve(async ({ input, params }) => supportAgent(input, { model: params.model, to
 The request of each run sets the mode of each tool, from `ratel.yaml`: `simulated` answers from
 `fake`, `recorded` answers from the fixture with the same normalized arguments, and `live` runs
 `execute`. A simulated tool with no `fake` fails the call with the code `no_fake`. The response lists
-each call with its mode. An invalid request answers 400 and a thrown error answers 500, with
+each call with its mode. `fake: simulate({ description, schema })` lets Ratel answer a simulated
+call: it posts the call to `$RATEL_BASE_URL/sandbox-runs/<runId>/simulate` with the run token
+(`$RATEL_API_KEY`; Ratel sets both in each run), and Ratel answers from a recorded call with the same
+arguments or from its model. A 429 fails the call with `simulator_budget`. A redirect is never
+followed, and one call takes at most about 60 seconds (30 s and one retry). A `fake` now gets a
+second argument, `{ name }`: a fake that takes an optional second parameter of its own reads it. An invalid request answers 400 and a thrown error answers 500, with
 `{"error": {"code", "message"}}`. `currentRun()` gives the run id and the W3C `traceparent`, and
 `recordUsage({inputTokens, outputTokens, costUsd})` adds model usage to the response.
 

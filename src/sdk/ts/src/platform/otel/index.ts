@@ -21,6 +21,7 @@
  * Flush and shutdown belong to the host.
  */
 
+export { commitFromEnv } from "./commit.js";
 export {
   API_KEY_ENV,
   OTLP_ENDPOINT_ENV,

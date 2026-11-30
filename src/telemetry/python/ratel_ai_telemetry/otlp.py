@@ -26,7 +26,7 @@ from enum import Enum
 from threading import RLock
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
-from . import CAPTURE_CONTENT_ENV
+from . import CAPTURE_CONTENT_ENV, COMMIT_ENV_VARS, VCS_REF_HEAD_REVISION
 
 if TYPE_CHECKING:
     from opentelemetry.sdk._logs import LogRecordProcessor, ReadWriteLogRecord
@@ -107,6 +107,21 @@ _INIT_LOCK = RLock()
 # (the SDK's runtime-events default source_id, ADR-0020). None until an enabled init()
 # actually installs the provider, so readers never see a name no telemetry carries.
 _recorded_service_name: str | None = None
+
+
+_COMMIT_SHA = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def commit_from_env(env: Mapping[str, str] | None = None) -> str | None:
+    """The running commit from the first of ``COMMIT_ENV_VARS`` that holds 7 to 40 hex
+    characters, in lower case; None when none does. ``init()`` puts it on the resource as
+    ``vcs.ref.head.revision``."""
+    resolved_env = os.environ if env is None else env
+    for name in COMMIT_ENV_VARS:
+        value = resolved_env.get(name, "").strip().lower()
+        if _COMMIT_SHA.match(value):
+            return value
+    return None
 
 
 @dataclass(frozen=True)
@@ -578,6 +593,10 @@ def _init_locked(
         service_name=service_name,
     )
     resource = Resource.create({SERVICE_NAME: cfg.service_name})
+    commit = commit_from_env()
+    # A commit the host set (OTEL_RESOURCE_ATTRIBUTES) wins over the environment's.
+    if commit is not None and VCS_REF_HEAD_REVISION not in resource.attributes:
+        resource = resource.merge(Resource({VCS_REF_HEAD_REVISION: commit}))
     provider = TracerProvider(resource=resource)
     provider.add_span_processor(
         ratel_span_processor(

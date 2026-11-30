@@ -27,6 +27,22 @@ CAPTURE_CONTENT_ENV: Final = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
 #: The generic content-capture gate must also allow EventRecord content.
 EXPERIMENTAL_CATALOG_DEFINITIONS_ENV: Final = "RATEL_EXPERIMENTAL_CATALOG_DEFINITIONS"
 
+# OpenTelemetry's VCS attribute: the commit that produced the running code (CONVENTIONS.md
+# § The commit). Ratel links each trace to it.
+VCS_REF_HEAD_REVISION: Final = "vcs.ref.head.revision"
+
+# The environment variables that name the running commit, in priority order. Only 7 to 40 hex
+# characters count; a variable with any other value is skipped.
+COMMIT_ENV_VARS: Final = (
+    "RATEL_COMMIT",
+    "GITHUB_SHA",
+    "VERCEL_GIT_COMMIT_SHA",
+    "RENDER_GIT_COMMIT",
+    "RAILWAY_GIT_COMMIT_SHA",
+    "HEROKU_SLUG_COMMIT",
+    "SOURCE_VERSION",
+)
+
 # ---------------------------------------------------------------------------
 # Span names (CONVENTIONS.md, Tier 2)
 # ---------------------------------------------------------------------------
@@ -439,6 +455,7 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     "CAPTURE_CONTENT_ENV",
+    "COMMIT_ENV_VARS",
     "EXPERIMENTAL_CATALOG_DEFINITIONS_ENV",
     "EXECUTE_TOOL",
     "GEN_AI_INFERENCE_DETAILS",
@@ -535,6 +552,7 @@ __all__ = [
     "RATEL_UPSTREAM_TOOL_COUNT",
     "RATEL_UPSTREAM_TRANSPORT",
     "SEMCONV_VERSION",
+    "VCS_REF_HEAD_REVISION",
     "AuthOutcome",
     "ExperimentArmOutcome",
     "ExperimentArmRole",

@@ -333,7 +333,9 @@ serve(run)                                           # $PORT, default 8080, on 0
 a raised error answers 500, both with `{"error": {"code", "message"}}`. Each run sets the mode of
 each tool (default `simulated`): `simulated` answers from `fake` (none: `ToolCallError` with the code
 `no_fake`), `recorded` from the fixture with the same normalized arguments (none: `no_fixture`),
-`live` from `execute`. The response lists each call with its mode. In a process with no server of
+`live` from `execute`. The response lists each call with its mode. `fake=simulate(description=,
+schema=)` lets Ratel answer a simulated call from a recorded call or its model, as in TypeScript (a
+429 fails the call with `simulator_budget`). In a process with no server of
 `serve`, a tool runs `execute`. `current_run()` gives the run id and the traceparent, and
 `record_usage()` adds model usage. The values of the secrets in `$RATEL_SECRET_NAMES` are redacted
 from each response. See
