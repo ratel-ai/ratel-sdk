@@ -1,0 +1,32 @@
+# .github/workflows/ratel.yml, written by `ratel init --ci`.
+# Each commit of a pull request and of main becomes a version on Ratel. Ratel reads the diff and
+# runs the evals that the change touches. On main, the evals job also compares each eval with its
+# baseline: a regression fails the check.
+name: Ratel
+on:
+  push:
+    branches: [main]
+  pull_request:
+env:
+  # The ratel.yaml of the agent, from the root of the repository.
+  RATEL_CONFIG: ratel.yaml
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the base commit, for the diff
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: npx @ratel-ai/cli push --ci -f "$RATEL_CONFIG"
+        env:
+          RATEL_API_KEY: ${{ secrets.RATEL_API_KEY }}
+  evals:
+    if: github.event_name == 'push'
+    needs: push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx @ratel-ai/cli eval run --version latest --compare-baseline -f "$RATEL_CONFIG"
+        env:
+          RATEL_API_KEY: ${{ secrets.RATEL_API_KEY }}

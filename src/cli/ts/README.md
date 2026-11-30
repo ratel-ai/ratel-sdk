@@ -74,27 +74,8 @@ smoke check fails, it prints the contract error and the container logs.
 ### `ratel push --ci` in GitHub Actions
 
 Run `ratel push --ci` on each push and pull request, and each commit becomes a version on Ratel.
-Ratel reads the diff to run the evals that the change touches.
-
-```yaml
-# .github/workflows/ratel.yml
-name: Ratel
-on:
-  push:
-    branches: [main]
-  pull_request:
-jobs:
-  push:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # the base commit, for the diff
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - run: npx @ratel-ai/cli push --ci
-        env:
-          RATEL_API_KEY: ${{ secrets.RATEL_API_KEY }}
-```
+Ratel reads the diff to run the evals that the change touches. `ratel init --ci` (below) writes the
+workflow: [`templates/ratel.yml`](templates/ratel.yml).
 
 `--ci` reads the job's environment (`GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH`,
 `GITHUB_REPOSITORY_ID`, `GITHUB_REPOSITORY`, `GITHUB_HEAD_REF`, `GITHUB_REF_NAME`) and adds these
@@ -117,6 +98,32 @@ to `git`:
   commit GitHub checks out by default (`ref:` above). `--ci` stops with a usage error otherwise.
 - **Forks:** GitHub gives no secrets to a fork's workflow, so a fork's pull request does not push.
 - **Outside Actions:** `--ci` anywhere else is a usage error, and nothing is built.
+
+## `ratel init --ci`
+
+```
+ratel init --ci [-f ratel.yaml] [--force] [--print-prompt] [--json]
+```
+
+Run it from the root of the repository. It writes `.github/workflows/ratel.yml` from
+[`templates/ratel.yml`](templates/ratel.yml), with the path of `-f` in `RATEL_CONFIG`. The workflow
+has two jobs:
+
+| Job | When | Command |
+|---|---|---|
+| `push` | Each pull request and each push to `main` | `ratel push --ci -f "$RATEL_CONFIG"` |
+| `evals` | Each push to `main`, after `push` | `ratel eval run --version latest --compare-baseline -f "$RATEL_CONFIG"` |
+
+Both jobs read the secret `RATEL_API_KEY` of the repository. The `evals` job is a CI check: a
+regression from the baseline fails it. It is separate from the before/after that Ratel runs on a
+pull request.
+
+- **An existing file:** the command does not replace `.github/workflows/ratel.yml`. Add `--force`.
+- **Outside the repository:** a `-f` outside the folder of the command is a usage error.
+- **`--print-prompt`:** prints [`templates/setup-prompt.md`](templates/setup-prompt.md) with the
+  folder of `-f`, and writes nothing. Give the text to a coding agent: it writes `ratel.yaml` and
+  the Dockerfile, exposes the agent with `serve()`, adds the workflow and checks it with
+  `ratel run --local`.
 
 ## `ratel run --local`
 
