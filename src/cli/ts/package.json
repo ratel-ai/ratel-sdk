@@ -1,6 +1,6 @@
 {
   "name": "@ratel-ai/cli",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "description": "The ratel CLI: push the Docker image of an agent to Ratel, run it on this machine or on Ratel, and run evals.",
   "private": false,
   "type": "module",
