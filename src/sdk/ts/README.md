@@ -1781,7 +1781,10 @@ serve(async ({ input, params }) => supportAgent(input, { model: params.model, to
 The request of each run sets the mode of each tool, from `ratel.yaml`: `simulated` answers from
 `fake`, `recorded` answers from the fixture with the same normalized arguments, and `live` runs
 `execute`. A simulated tool with no `fake` fails the call with the code `no_fake`. The response lists
-each call with its mode. An invalid request answers 400 and a thrown error answers 500, with
+each call with its mode. `fake: simulate({ description, schema })` lets Ratel answer a simulated
+call: it posts the call to `$RATEL_BASE_URL/sandbox-runs/<runId>/simulate` with the run token
+(`$RATEL_API_KEY`; Ratel sets both in each run), and Ratel answers from a recorded call with the same
+arguments or from its model. A 429 fails the call with `simulator_budget`. An invalid request answers 400 and a thrown error answers 500, with
 `{"error": {"code", "message"}}`. `currentRun()` gives the run id and the W3C `traceparent`, and
 `recordUsage({inputTokens, outputTokens, costUsd})` adds model usage to the response.
 

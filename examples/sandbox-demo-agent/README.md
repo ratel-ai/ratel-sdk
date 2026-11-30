@@ -9,7 +9,7 @@ secret `ANTHROPIC_API_KEY`, the tool modes and the network allow-list.
 ```ts
 // src/agent.ts
 const tools = {
-  lookup_order: tool("lookup_order", { execute: lookupOrder, fake: lookupOrder }),
+  lookup_order: tool("lookup_order", { execute: lookupOrder, fake: simulate({ description: "Reads one order." }) }),
   refund_order: tool("refund_order", {
     execute: refundOrder, // the real refund: it prints REAL REFUND
     fake: ({ order_id }) => ({ order_id, status: "refunded" }),
@@ -22,7 +22,9 @@ serve(async ({ input, params, traceparent }) =>
 ```
 
 `ratel.yaml` sets `refund_order` to `simulated`, so a run answers from `fake` and never prints
-`REAL REFUND`. The response lists each tool call with its mode.
+`REAL REFUND`. The response lists each tool call with its mode. `lookup_order` is `live`. Set it to
+`simulated` and `simulate()` asks Ratel for the answer: the container posts the call to `$RATEL_BASE_URL/sandbox-runs/<runId>/simulate` with the run token, and Ratel answers from a
+recorded call with the same arguments or from its model.
 
 ## Build, run on this machine, push
 

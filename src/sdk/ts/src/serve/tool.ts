@@ -2,17 +2,29 @@ import type { ToolCallRecord, ToolMode } from "./contract.js";
 import { activeRun } from "./scope.js";
 import { toJson } from "./tool-args.js";
 
+/** What a fake handler knows about the call besides its arguments. */
+export interface ToolCallInfo {
+  /** The name of the tool. */
+  name: string;
+}
+
 /** The functions of one tool: see {@link tool}. */
 export interface ToolHandlers<A, R> {
   /** The real function. It runs in mode `live`, and outside a run. */
   execute: (args: A) => R | Promise<R>;
-  /** The fake handler. It answers in mode `simulated` and never has side effects. */
-  fake?: (args: A) => R | Promise<R>;
+  /**
+   * The fake handler. It answers in mode `simulated` and never has side effects.
+   * `simulate()` makes one that asks Ratel's simulator.
+   */
+  fake?: (args: A, call: ToolCallInfo) => R | Promise<R>;
 }
 
-/** A failed tool call. `code` is `no_fake`, `no_fixture` or `tool_failed`. */
+/**
+ * A failed tool call. `code` is `no_fake`, `no_fixture` or `tool_failed`, and for a fake of
+ * `simulate()` also `simulator_budget`, `no_simulator` or `simulator_failed`.
+ */
 export class ToolCallError extends Error {
-  /** `no_fake`, `no_fixture` or `tool_failed`. */
+  /** `no_fake`, `no_fixture`, `tool_failed`, `simulator_budget`, `no_simulator` or `simulator_failed`. */
   readonly code: string;
   /** A failed call with its code. */
   constructor(code: string, message: string, options?: { cause?: unknown }) {
@@ -81,5 +93,5 @@ async function answer<A, R>(
   if (typeof handlers.fake !== "function") {
     throw new ToolCallError("no_fake", `The tool ${name} is simulated and has no fake handler.`);
   }
-  return handlers.fake(args);
+  return handlers.fake(args, { name });
 }

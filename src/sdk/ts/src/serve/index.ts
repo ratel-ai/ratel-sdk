@@ -3,10 +3,12 @@
  * (`protocol/sandbox/v1`). Node built-ins only: it never loads the native addon.
  *
  * ```ts
- * import { serve, tool } from "@ratel-ai/sdk/serve";
+ * import { serve, simulate, tool } from "@ratel-ai/sdk/serve";
  *
  * const refundOrder = tool("refund_order", { execute: refund, fake: async ({ id }) => ({ refunded: id }) });
- * serve(async ({ input, params }) => agent.reply(input, { model: params.model, tools: { refundOrder } }));
+ * // Or let Ratel answer the simulated calls from recorded calls and a model:
+ * const lookupOrder = tool("lookup_order", { execute: lookup, fake: simulate({ description: "Finds an order." }) });
+ * serve(async ({ input, params }) => agent.reply(input, { model: params.model, tools: { refundOrder, lookupOrder } }));
  * ```
  *
  * @packageDocumentation
@@ -33,4 +35,5 @@ export {
   type ServeOptions,
   serve,
 } from "./serve.js";
-export { ToolCallError, type ToolHandlers, tool } from "./tool.js";
+export { type SimulateOptions, simulate } from "./simulate.js";
+export { ToolCallError, type ToolCallInfo, type ToolHandlers, tool } from "./tool.js";
