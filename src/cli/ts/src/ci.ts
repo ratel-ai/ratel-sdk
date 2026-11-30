@@ -53,6 +53,8 @@ interface Event {
     head?: { sha?: string; ref?: string };
     base?: { sha?: string };
   };
+  /** A push: `refs/heads/<branch>` or `refs/tags/<tag>`. */
+  ref?: string;
   before?: string;
   head_commit?: { message?: string } | null;
   sender?: { login?: string } | null;
@@ -109,6 +111,9 @@ export async function readCiGit(
       author: pr.user?.login ?? null,
     };
   } else if (name === "push") {
+    if (env.GITHUB_REF_TYPE === "tag" || event.ref?.startsWith("refs/tags/")) {
+      throw new UsageError("--ci pushes a branch, not a tag: limit the workflow to branches.");
+    }
     ci = {
       branch: env.GITHUB_REF_NAME ?? "",
       pullRequest: null,
@@ -151,7 +156,10 @@ async function diffOf(
       ["diff", "--no-color", "--no-ext-diff", `${base}...${commit}`],
       dir,
     );
-    return Buffer.byteLength(diff) > MAX_DIFF_BYTES ? { diffTruncated: true } : { diff };
+    // Counted as it travels: JSON escaping grows quotes, backslashes and control characters.
+    return Buffer.byteLength(JSON.stringify(diff)) - 2 > MAX_DIFF_BYTES
+      ? { diffTruncated: true }
+      : { diff };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
       return { diffTruncated: true };

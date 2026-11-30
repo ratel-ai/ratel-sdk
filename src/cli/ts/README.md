@@ -109,7 +109,8 @@ to `git`:
 | `title`, `author` | its title and author | the commit's first line, the pusher |
 | `diff` | `git diff <baseCommit>...<commit>` | the same |
 
-- **Too large:** a diff over 512 KiB is left out, with `diffTruncated: true`.
+- **Too large:** a diff over 512 KiB, as it is in the JSON body, is left out, with `diffTruncated: true`.
+- **Tags:** a push of a tag is a usage error: `--ci` pushes branches.
 - **No base:** with no base, or a base git does not have (a shallow clone), there is no diff, and
   Ratel runs every eval.
 - **Merge commits:** a pull request's job must check out the pull request's head, not the merge

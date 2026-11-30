@@ -97,11 +97,29 @@ describe("readCiGit", () => {
     expect(git).toEqual([]);
   });
 
-  it("a diff over 512 KiB is left out and marked", async () => {
-    const { deps } = fakes(PR_EVENT, "x".repeat(MAX_DIFF_BYTES + 1));
+  it("a diff over 512 KiB is left out and marked: the cap counts bytes, not characters", async () => {
+    // Under the cap in characters, over it in UTF-8 bytes.
+    const { deps } = fakes(PR_EVENT, "é".repeat(MAX_DIFF_BYTES / 2 + 1));
     const ci = await readCiGit(actions("pull_request"), "/repo", HEAD, deps);
     expect(ci).not.toHaveProperty("diff");
     expect(ci.diffTruncated).toBe(true);
+  });
+
+  it("a diff under the cap that JSON escaping grows over it is left out and marked", async () => {
+    // Each control character is one byte in the diff and six (\u0001) in the push body.
+    const diff = "\u0001".repeat(MAX_DIFF_BYTES / 4);
+    const { deps } = fakes(PR_EVENT, diff);
+    const ci = await readCiGit(actions("pull_request"), "/repo", HEAD, deps);
+    expect(ci).not.toHaveProperty("diff");
+    expect(ci.diffTruncated).toBe(true);
+  });
+
+  it("refuses a tag push: a tag is not a branch", async () => {
+    const { deps } = fakes({ ...PUSH_EVENT, ref: "refs/tags/v1" });
+    const env = actions("push", { GITHUB_REF_NAME: "v1", GITHUB_REF_TYPE: "tag" });
+    const error = await readCiGit(env, "/repo", HEAD, deps).catch((e) => e);
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error.message).toContain("tag");
   });
 
   it("a diff git cannot hold in its buffer counts as too large", async () => {
