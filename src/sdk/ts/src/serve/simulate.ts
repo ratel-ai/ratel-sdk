@@ -4,6 +4,9 @@ import { ToolCallError, type ToolCallInfo } from "./tool.js";
 /** The time one simulator request may take. */
 const TIMEOUT_MS = 30_000;
 
+/** 501: no simulator model, a retry cannot succeed. 502: the model call failed and was charged. */
+const NO_RETRY = new Set([501, 502]);
+
 /** What Ratel's simulator reads besides the call: see {@link simulate}. */
 export interface SimulateOptions {
   /** What the tool does, for the simulator model. Ratel's own description of the tool wins. */
@@ -23,7 +26,8 @@ export interface SimulateOptions {
  * the run token (`$RATEL_API_KEY`), which Ratel sets in the container of each run. Ratel answers
  * with a recorded result of the same arguments, else with its model. A request has 30 seconds and
  * one retry after a network error, a timeout or a 5xx, so one call can take a little over 60
- * seconds. A redirect is never followed. Errors (a {@link ToolCallError}):
+ * seconds. A 501 (no simulator model) and a 502 (the model call failed, and was charged) are not
+ * retried. A redirect is never followed. Errors (a {@link ToolCallError}):
  * `simulator_budget` when today's budget of the organization is used (429), `no_simulator`
  * outside a run or without the two variables, `simulator_failed` for any other failure.
  */
@@ -83,7 +87,7 @@ async function postWithRetry(url: string, token: string, body: string, name: str
         // The run token goes to RATEL_BASE_URL only: a redirect is an answer, not a new request.
         redirect: "manual",
       });
-      if (res.status < 500 || attempt === 1) return res;
+      if (res.status < 500 || NO_RETRY.has(res.status) || attempt === 1) return res;
       failure = new Error(`Ratel's simulator answered ${res.status}.`);
       // Free the connection before the retry.
       await res.body?.cancel().catch(() => undefined);

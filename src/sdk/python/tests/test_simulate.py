@@ -237,13 +237,24 @@ def test_the_time_limit_covers_the_whole_request_not_each_read(
 def test_fails_after_two_5xx_and_without_the_variables(
     ratel: Callable[[list[Reply]], FakeRatel], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake = ratel([(502, {})])
+    fake = ratel([(503, {})])
     response = run_once(lambda args: guarded(lambda: lookup_order(order_id="A1")))
     assert response["output"] == {"error": "simulator_failed"}
     assert len(fake.seen) == 2
     monkeypatch.delenv("RATEL_BASE_URL")
     response = run_once(lambda args: guarded(lambda: lookup_order(order_id="A1")))
     assert response["output"] == {"error": "no_simulator"}
+
+
+@pytest.mark.parametrize("status", [501, 502])
+def test_never_retries_a_501_or_a_502(
+    ratel: Callable[[list[Reply]], FakeRatel], status: int
+) -> None:
+    """A 501 (no simulator model) cannot succeed; a 502 (model failed) was a paid model call."""
+    fake = ratel([(status, {"error": "model_failed", "message": "no answer"}), (200, {"result": 2})])
+    response = run_once(lambda args: guarded(lambda: lookup_order(order_id="A1")))
+    assert response["output"] == {"error": "simulator_failed"}
+    assert len(fake.seen) == 1
 
 
 def test_never_follows_a_redirect_with_the_run_token(

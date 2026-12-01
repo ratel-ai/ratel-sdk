@@ -292,7 +292,8 @@ def simulate(description: str | None = None, schema: Any = None) -> Callable[...
     `POST $RATEL_BASE_URL/sandbox-runs/<run_id>/simulate` with the run token (`$RATEL_API_KEY`),
     which Ratel sets in the container of each run. Ratel answers with a recorded result of the
     same arguments, else with its model. A request has 30 seconds and one retry after a network
-    error, a timeout or a 5xx, so one call can take a little over 60 seconds. A redirect is never
+    error, a timeout or a 5xx, so one call can take a little over 60 seconds. A 501 (no simulator
+    model) and a 502 (the model call failed, and was charged) are not retried. A redirect is never
     followed. Errors (a `ToolCallError`): `simulator_budget` when today's budget
     of the organization is used (429), `no_simulator` outside a run or without the two variables,
     `simulator_failed` for any other failure.
@@ -626,6 +627,8 @@ class _ToolCall:
 
 
 _SIMULATE_TIMEOUT_S = 30
+# 501: no simulator model, a retry cannot succeed. 502: the model call failed and was charged.
+_SIMULATE_NO_RETRY = frozenset({501, 502})
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -674,7 +677,7 @@ class _Simulated:
 
 
 def _post_with_retry(url: str, token: str, body: bytes, name: str) -> tuple[int, Any]:
-    """POST `body`; one retry after a network error, a timeout or a 5xx."""
+    """POST `body`; one retry after a network error, a timeout or a 5xx other than 501 and 502."""
     failure: BaseException | None = None
     for attempt in range(2):
         request = urllib.request.Request(
@@ -689,7 +692,7 @@ def _post_with_retry(url: str, token: str, body: bytes, name: str) -> tuple[int,
             with _simulator_opener.open(request, timeout=_SIMULATE_TIMEOUT_S) as response:
                 return response.status, _read_json(_read_before(response, deadline))
         except urllib.error.HTTPError as error:
-            if error.code < 500 or attempt == 1:
+            if error.code < 500 or error.code in _SIMULATE_NO_RETRY or attempt == 1:
                 try:
                     raw = _read_before(error, deadline)
                 except OSError:

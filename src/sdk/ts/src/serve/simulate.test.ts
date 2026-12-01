@@ -144,11 +144,20 @@ describe("simulate", () => {
   });
 
   it("fails with simulator_failed after a second 5xx, and no_simulator without the variables", async () => {
-    const seen = await fakeRatel([{ status: 502, body: {} }]);
+    const seen = await fakeRatel([{ status: 503, body: {} }]);
     expect((await run({ orderId: "A1" })).output).toEqual({ error: "simulator_failed" });
     expect(seen).toHaveLength(2);
     vi.stubEnv("RATEL_BASE_URL", "");
     expect((await run({ orderId: "A1" })).output).toEqual({ error: "no_simulator" });
+  });
+
+  it.each([501, 502])("never retries a %i: no simulator model, or a model call that failed", async (status) => {
+    const seen = await fakeRatel([
+      { status, body: { error: "model_failed", message: "no answer" } },
+      { status: 200, body: { result: "second" } },
+    ]);
+    expect((await run({ orderId: "A1" })).output).toEqual({ error: "simulator_failed" });
+    expect(seen).toHaveLength(1);
   });
 
   it("never follows a redirect: the run token stays with RATEL_BASE_URL", async () => {

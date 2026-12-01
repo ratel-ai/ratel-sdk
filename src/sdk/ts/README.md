@@ -1785,7 +1785,8 @@ each call with its mode. `fake: simulate({ description, schema })` lets Ratel an
 call: it posts the call to `$RATEL_BASE_URL/sandbox-runs/<runId>/simulate` with the run token
 (`$RATEL_API_KEY`; Ratel sets both in each run), and Ratel answers from a recorded call with the same
 arguments or from its model. A 429 fails the call with `simulator_budget`. A redirect is never
-followed, and one call takes at most about 60 seconds (30 s and one retry). A `fake` now gets a
+followed, and one call takes at most about 60 seconds (30 s and one retry). A 501 and a 502 are
+not retried. A `fake` now gets a
 second argument, `{ name }`: a fake that takes an optional second parameter of its own reads it. An invalid request answers 400 and a thrown error answers 500, with
 `{"error": {"code", "message"}}`. `currentRun()` gives the run id and the W3C `traceparent`, and
 `recordUsage({inputTokens, outputTokens, costUsd})` adds model usage to the response.
