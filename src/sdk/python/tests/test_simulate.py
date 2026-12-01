@@ -251,7 +251,9 @@ def test_never_retries_a_501_or_a_502(
     ratel: Callable[[list[Reply]], FakeRatel], status: int
 ) -> None:
     """A 501 (no simulator model) cannot succeed; a 502 (model failed) was a paid model call."""
-    fake = ratel([(status, {"error": "model_failed", "message": "no answer"}), (200, {"result": 2})])
+    fake = ratel(
+        [(status, {"error": "model_failed", "message": "no answer"}), (200, {"result": 2})]
+    )
     response = run_once(lambda args: guarded(lambda: lookup_order(order_id="A1")))
     assert response["output"] == {"error": "simulator_failed"}
     assert len(fake.seen) == 1

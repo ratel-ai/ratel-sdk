@@ -151,7 +151,9 @@ describe("simulate", () => {
     expect((await run({ orderId: "A1" })).output).toEqual({ error: "no_simulator" });
   });
 
-  it.each([501, 502])("never retries a %i: no simulator model, or a model call that failed", async (status) => {
+  it.each([
+    501, 502,
+  ])("never retries a %i: no simulator model, or a model call that failed", async (status) => {
     const seen = await fakeRatel([
       { status, body: { error: "model_failed", message: "no answer" } },
       { status: 200, body: { result: "second" } },
