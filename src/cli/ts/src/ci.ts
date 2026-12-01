@@ -56,6 +56,8 @@ interface Event {
   /** A push: `refs/heads/<branch>` or `refs/tags/<tag>`. */
   ref?: string;
   before?: string;
+  /** A push: the pushed commit. */
+  after?: string;
   head_commit?: { message?: string } | null;
   sender?: { login?: string } | null;
   repository?: { id?: number; full_name?: string };
@@ -74,7 +76,8 @@ export function requireActions(env: Record<string, string | undefined>): string 
 /**
  * The commit's place on GitHub, read in a GitHub Actions job: the repository, the branch, the pull
  * request, what the change compares against, and its diff. `commit` is the checked-out commit
- * (`git rev-parse HEAD`); for a pull request it must be the pull request's head.
+ * (`git rev-parse HEAD`); for a pull request it must be the pull request's head, for a push the
+ * pushed commit (`after`, else `GITHUB_SHA`).
  */
 export async function readCiGit(
   env: Record<string, string | undefined>,
@@ -113,6 +116,14 @@ export async function readCiGit(
   } else if (name === "push") {
     if (env.GITHUB_REF_TYPE === "tag" || event.ref?.startsWith("refs/tags/")) {
       throw new UsageError("--ci pushes a branch, not a tag: limit the workflow to branches.");
+    }
+    const pushed = event.after || env.GITHUB_SHA;
+    if (pushed && pushed !== commit) {
+      throw new UsageError(
+        `--ci: the checked-out commit ${commit.slice(0, 7)} is not the pushed commit ` +
+          `(${pushed.slice(0, 7)}): the base, title and author of the push name another commit. ` +
+          "In actions/checkout, check out github.sha.",
+      );
     }
     ci = {
       branch: env.GITHUB_REF_NAME ?? "",

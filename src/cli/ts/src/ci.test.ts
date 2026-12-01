@@ -146,6 +146,24 @@ describe("readCiGit", () => {
     expect(error.message).toContain(HEAD_REF);
   });
 
+  it("refuses a push whose checked-out commit is not the pushed commit", async () => {
+    const { deps } = fakes(PUSH_EVENT);
+    const other = "c".repeat(40);
+    const error = await readCiGit(actions("push"), "/repo", other, deps).catch((e) => e);
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error.message).toContain("ccccccc");
+    expect(error.message).toContain("aaaaaaa");
+  });
+
+  it("checks a push against GITHUB_SHA when the event has no after", async () => {
+    const { deps } = fakes({ ...PUSH_EVENT, after: undefined });
+    const other = "c".repeat(40);
+    const env = actions("push", { GITHUB_SHA: HEAD });
+    const error = await readCiGit(env, "/repo", other, deps).catch((e) => e);
+    expect(error).toBeInstanceOf(UsageError);
+    expect((await readCiGit(env, "/repo", HEAD, deps)).branch).toBe("main");
+  });
+
   it("refuses --ci outside GitHub Actions", async () => {
     const { deps } = fakes(PUSH_EVENT);
     const error = await readCiGit({}, "/repo", HEAD, deps).catch((e) => e);

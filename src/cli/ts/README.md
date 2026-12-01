@@ -96,6 +96,7 @@ to `git`:
   Ratel runs every eval.
 - **Merge commits:** a pull request's job must check out the pull request's head, not the merge
   commit GitHub checks out by default (`ref:` above). `--ci` stops with a usage error otherwise.
+  A push's job must check out the pushed commit (`github.sha`), for the same reason.
 - **Forks:** GitHub gives no secrets to a fork's workflow, so a fork's pull request cannot push. The workflow of `ratel init --ci` skips it.
 - **Outside Actions:** `--ci` anywhere else is a usage error, and nothing is built.
 
