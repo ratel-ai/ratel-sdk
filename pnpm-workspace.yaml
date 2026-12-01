@@ -6,3 +6,7 @@ packages:
   - 'src/rankers/ts'
   - 'src/cli/ts'
   - 'examples/*'
+
+# CVE-2026-137199: cross-spawn before 7.1.0. Remove when no dependency resolves below it.
+overrides:
+  cross-spawn: ^7.1.0
