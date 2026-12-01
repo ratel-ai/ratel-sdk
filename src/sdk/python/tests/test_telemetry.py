@@ -1086,8 +1086,13 @@ def test_configure_telemetry_names_the_sdk_in_front_of_the_otel_exporter_user_ag
     configure_telemetry(headers={"x-extra": "1"}).shutdown()
     configure_telemetry(headers={"User-Agent": "mine/1"}).shutdown()
 
-    agent = seen[0]["User-Agent"]
-    assert agent.startswith(f"{sdk_user_agent()} ")
-    assert "OTel-OTLP-Exporter-Python/" in agent
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        exporter = version("opentelemetry-exporter-otlp-proto-http")
+        exporter_token = f" OTel-OTLP-Exporter-Python/{exporter}"
+    except PackageNotFoundError:
+        exporter_token = ""
+    assert seen[0]["User-Agent"] == f"{sdk_user_agent()}{exporter_token}"
     assert seen[0]["x-extra"] == "1"
     assert seen[1] == {"User-Agent": "mine/1"}

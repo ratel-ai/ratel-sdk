@@ -598,11 +598,13 @@ def _with_sdk_user_agent(headers: Mapping[str, str] | None) -> dict[str, str]:
     resolved = dict(headers or {})
     if any(name.lower() == "user-agent" for name in resolved):
         return resolved
+    from importlib.metadata import PackageNotFoundError, version
+
     from .platform.user_agent import sdk_user_agent
 
     try:
-        from opentelemetry.exporter.otlp.proto.http.version import __version__ as otel
-    except ImportError:  # pragma: no cover - the exporter is the otlp extra
+        otel = version("opentelemetry-exporter-otlp-proto-http")
+    except PackageNotFoundError:  # pragma: no cover - the exporter is the otlp extra
         resolved["User-Agent"] = sdk_user_agent()
     else:
         resolved["User-Agent"] = f"{sdk_user_agent()} OTel-OTLP-Exporter-Python/{otel}"
