@@ -12,10 +12,10 @@ import { createRequire } from "node:module";
  * The version of `@ratel-ai/sdk`, read from its `package.json`. `src/platform/` and
  * `dist/platform/` both sit two folders under the package root, so the same path works
  * in tests and in the published package, and a release cannot forget to update it.
+ * A bundle that moved this file has no `package.json` there: the version is then
+ * `unknown`, the server counts the client as unknown, and the import never fails.
  */
-export const SDK_VERSION: string = (
-  createRequire(import.meta.url)("../../package.json") as { version: string }
-).version;
+export const SDK_VERSION: string = readVersion();
 
 /** `ratel-sdk-ts/<version> node/<major>`. */
 export function sdkUserAgent(): string {
@@ -23,7 +23,7 @@ export function sdkUserAgent(): string {
 }
 
 /** `ratel-<client>/<version>`, then `node/<major>` when the runtime is Node. */
-export function clientUserAgent(client: string, version: string): string {
+function clientUserAgent(client: string, version: string): string {
   const node = globalThis.process?.versions?.node;
   const runtime = node ? ` node/${node.split(".")[0]}` : "";
   return `ratel-${client}/${version}${runtime}`;
@@ -51,6 +51,15 @@ export function withUserAgent(
     if (!underBase) return fetchImpl(input, init);
     return fetchImpl(input, { ...init, headers: addUserAgent(input, init?.headers, userAgent) });
   };
+}
+
+function readVersion(): string {
+  try {
+    const manifest = createRequire(import.meta.url)("../../package.json") as { version?: unknown };
+    return typeof manifest.version === "string" ? manifest.version : "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 
 function requestUrl(input: RequestInfo | URL): string {
