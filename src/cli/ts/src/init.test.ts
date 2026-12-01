@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -88,6 +89,43 @@ describe("ratel init --ci", () => {
     expect(code).toBe(2);
     expect(err).toContain("--force");
     expect(readFileSync(join(cwd, WORKFLOW), "utf8")).toBe("name: mine\n");
+  });
+
+  it("does not write through a ratel.yml symlink without --force, also a dangling one", async () => {
+    mkdirSync(join(cwd, ".github", "workflows"), { recursive: true });
+    const outside = join(mkdtempSync(join(tmpdir(), "ratel-outside-")), "planted.yml");
+    symlinkSync(outside, join(cwd, WORKFLOW));
+
+    const code = await ratel(["init", "--ci"]);
+
+    expect(code).toBe(2);
+    expect(err).toContain("--force");
+    expect(existsSync(outside)).toBe(false);
+  });
+
+  it("with --force, replaces a ratel.yml symlink with the file and writes nothing at its target", async () => {
+    mkdirSync(join(cwd, ".github", "workflows"), { recursive: true });
+    const outside = join(mkdtempSync(join(tmpdir(), "ratel-outside-")), "planted.yml");
+    symlinkSync(outside, join(cwd, WORKFLOW));
+
+    const code = await ratel(["init", "--ci", "--force"]);
+
+    expect(code).toBe(0);
+    expect(existsSync(outside)).toBe(false);
+    expect(lstatSync(join(cwd, WORKFLOW)).isSymbolicLink()).toBe(false);
+    expect(readFileSync(join(cwd, WORKFLOW), "utf8")).toBe(workflowTemplate("ratel.yaml"));
+  });
+
+  it("does not add ratel.yml next to an existing ratel.yaml workflow without --force", async () => {
+    mkdirSync(join(cwd, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(cwd, ".github", "workflows", "ratel.yaml"), "name: mine\n");
+
+    const code = await ratel(["init", "--ci"]);
+
+    expect(code).toBe(2);
+    expect(err).toContain("ratel.yaml");
+    expect(err).toContain("--force");
+    expect(existsSync(join(cwd, WORKFLOW))).toBe(false);
   });
 
   it("overwrites an existing workflow with --force", async () => {

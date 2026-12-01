@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { stringify } from "yaml";
 import { CliError, EXIT, UsageError } from "./errors.js";
@@ -19,6 +27,8 @@ export type InitResult = { kind: "workflow"; path: string } | { kind: "prompt"; 
 
 /** The place of the workflow, from the root of the repository. */
 export const WORKFLOW_PATH = posix.join(".github", "workflows", "ratel.yml");
+/** The same workflow with the other extension: GitHub runs both. */
+const SIBLING_PATH = posix.join(".github", "workflows", "ratel.yaml");
 
 /** The templates ship in the package, next to `dist` and `src`. */
 const TEMPLATES = new URL("../templates/", import.meta.url);
@@ -44,15 +54,29 @@ export function init(options: InitOptions): InitResult {
     return { kind: "prompt", text: setupPrompt(folder) };
   }
   const target = join(options.cwd, WORKFLOW_PATH);
-  if (existsSync(target) && !options.force) {
-    throw new CliError(
-      `${WORKFLOW_PATH} exists. Add --force to replace it.`,
-      EXIT.usage,
-      "workflow_exists",
-      { path: WORKFLOW_PATH },
-    );
+  const sibling = join(options.cwd, SIBLING_PATH);
+  // lstat: a symlink (also a dangling one) counts as there, so no write goes through it.
+  const link = lstatSync(target, { throwIfNoEntry: false });
+  if (!options.force) {
+    if (link) {
+      throw new CliError(
+        `${WORKFLOW_PATH} exists. Add --force to replace it.`,
+        EXIT.usage,
+        "workflow_exists",
+        { path: WORKFLOW_PATH },
+      );
+    }
+    if (lstatSync(sibling, { throwIfNoEntry: false })) {
+      throw new CliError(
+        `${SIBLING_PATH} exists: a second workflow would push each commit twice. Add --force to write ${WORKFLOW_PATH} anyway.`,
+        EXIT.usage,
+        "workflow_exists",
+        { path: SIBLING_PATH },
+      );
+    }
   }
   mkdirSync(dirname(target), { recursive: true });
+  if (link?.isSymbolicLink()) unlinkSync(target);
   writeFileSync(target, workflowTemplate(config));
   return { kind: "workflow", path: WORKFLOW_PATH };
 }

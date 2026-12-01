@@ -121,7 +121,8 @@ Dependabot gets no secrets, so the `push` job skips it. The `evals` job is a CI 
 regression from the baseline fails it. It is separate from the before/after that Ratel runs on a
 pull request.
 
-- **An existing file:** the command does not replace `.github/workflows/ratel.yml`. Add `--force`.
+- **An existing file:** the command does not replace `.github/workflows/ratel.yml` (also a symlink),
+  and does not write it next to an existing `.github/workflows/ratel.yaml`. Add `--force`.
 - **Outside the root:** in a git repository, run it from the root: GitHub reads only the root's
   `.github/workflows`. A `-f` outside the folder of the command is a usage error.
 - **Paths:** the path of `ratel.yaml` may hold letters, digits, spaces and `. _ / -` only. GitHub
