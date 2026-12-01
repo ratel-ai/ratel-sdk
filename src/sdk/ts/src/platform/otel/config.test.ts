@@ -85,12 +85,13 @@ describe("resolveOtlpConfig — auth precedence", () => {
 });
 
 describe("resolveOtlpConfig — resolved shape", () => {
-  it("resolves a traces route and headers, and nothing else", () => {
+  it("resolves a traces route, headers and the User-Agent, and nothing else", () => {
     // Traces are the entire destination: Platform reads content capture as span
     // events on the same signal, so there is no second route to resolve.
     expect(Object.keys(resolveOtlpConfig({ apiKey: "k" }, NO_ENV)).sort()).toEqual([
       "headers",
       "url",
+      "userAgent",
     ]);
   });
 });

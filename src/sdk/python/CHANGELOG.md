@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **`User-Agent` on each request to Ratel.** The Platform client, the Tool Picker, intent graph sync and the `configure_telemetry` exporters send `ratel-sdk-python/<version> python/<major>.<minor>` (the exporters put it in front of their own token). A request to another host, such as S3, does not carry it.
+
 ## [0.15.0] - 2026-11-29
 
 ### Added

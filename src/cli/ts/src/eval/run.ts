@@ -1,3 +1,5 @@
+import { CLI_USER_AGENT } from "../version.js";
+
 /** Starts the runs of evals over the API of `protocol/evals/v1` and waits for their end. */
 export type EvalRunOptions = {
   /** The API root of Ratel, with `/api/v1` (`RATEL_BASE_URL`). */
@@ -449,6 +451,8 @@ async function call(
       method,
       headers: {
         authorization: `Bearer ${apiKey}`,
+        // Each call goes to RATEL_BASE_URL.
+        "user-agent": CLI_USER_AGENT,
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

@@ -25,6 +25,7 @@ from ...exceptions import RetrieverError
 from ..client import RatelPlatformClient
 from ..config import PlatformConfig, resolve_platform_config
 from ..transport import PlatformTransport, TransportRequest, TransportResponse, UrllibTransport
+from ..user_agent import sdk_user_agent
 
 __all__ = ["RatelPlatform", "ToolPicker", "ToolPickerMode", "ratel_platform"]
 
@@ -99,6 +100,7 @@ class ToolPicker:
             headers={
                 "authorization": f"Bearer {config.api_key}",
                 "content-type": "application/json",
+                "user-agent": sdk_user_agent(),
             },
             body=json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8"),
             timeout=timeout,

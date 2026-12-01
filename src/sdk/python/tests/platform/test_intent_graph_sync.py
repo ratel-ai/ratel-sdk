@@ -15,6 +15,7 @@ import pytest
 from ratel_ai import ExecutableTool, IntentGraph, ToolCatalog
 from ratel_ai.platform.runtime import IntentGraphSyncError, attach_intent_graph_sync
 from ratel_ai.platform.testing import ManualClock, MockPlatform, json_response
+from ratel_ai.platform.user_agent import sdk_user_agent
 
 MOCK_BASE_URL = "https://mock.test/api/v1"
 SOURCE = "billing-agent"
@@ -129,6 +130,7 @@ async def test_push_mode_saves_the_graph_to_mockplatform_after_the_debounce() ->
     await clock.advance(0.001)
 
     assert len(_puts(mock)) == 1
+    assert {request.headers.get("user-agent") for request in mock.requests} == {sdk_user_agent()}
     stored = mock.intent_graphs[SOURCE]
     assert stored.rev == sync.graph.rev
     assert IntentGraph.from_json(json.dumps(stored.graph)).rev == sync.graph.rev

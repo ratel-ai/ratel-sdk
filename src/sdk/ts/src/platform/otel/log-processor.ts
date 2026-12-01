@@ -61,6 +61,6 @@ export function ratelLogExporter(options: RatelOtlpLogsOptions = {}): OTLPLogExp
 }
 
 function logExporter(options: RatelOtlpLogsOptions): OTLPLogExporter {
-  const { url, headers } = resolveOtlpLogsConfig(options);
-  return new OTLPLogExporter({ url, headers });
+  const { url, headers, userAgent } = resolveOtlpLogsConfig(options);
+  return new OTLPLogExporter({ url, headers, userAgent });
 }

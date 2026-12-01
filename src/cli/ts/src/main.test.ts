@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tool } from "@ratel-ai/sdk/serve";
@@ -25,6 +25,13 @@ run: { mode: command, command: [node, agent.mjs] }
 input:
   example: { text: hi }
 `;
+
+const CLI_VERSION = (
+  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+    version: string;
+  }
+).version;
+const CLI_USER_AGENT = `ratel-cli/${CLI_VERSION} node/${process.versions.node.split(".")[0]}`;
 
 let docker: FakeDocker;
 let platform: FakePlatform;
@@ -206,6 +213,21 @@ describe("ratel push", () => {
     await ratel(["push", "-f", project(HTTP_YAML)]);
     const upload = platform.calls.find((c) => c.method === "PUT");
     expect(upload?.headers.authorization).toBeUndefined();
+  });
+
+  it("names the CLI and the version of its package.json on each request to Ratel", async () => {
+    await ratel(["push", "-f", project(HTTP_YAML)]);
+    expect(platform.calls.length).toBeGreaterThan(3);
+    for (const call of platform.calls) {
+      expect(call.headers["user-agent"], `${call.method} ${call.path}`).toBe(CLI_USER_AGENT);
+    }
+  });
+
+  it("sends no Ratel product token to an upload on another origin", async () => {
+    platform.uploadOrigin = platform.url.replace("127.0.0.1", "localhost");
+    await ratel(["push", "-f", project(HTTP_YAML)]);
+    const upload = platform.calls.find((c) => c.method === "PUT");
+    expect(upload?.headers["user-agent"] ?? "").not.toContain("ratel-");
   });
 });
 

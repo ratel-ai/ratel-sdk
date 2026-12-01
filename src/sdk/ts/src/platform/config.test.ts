@@ -64,14 +64,18 @@ describe("resolvePlatformConfig", () => {
     });
   });
 
-  it("passes fetch and timeoutMs through, with defaults", () => {
-    const fetchImpl = (async () => new Response()) as typeof fetch;
+  it("sends requests through the given fetch, and passes timeoutMs through, with defaults", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response();
+    }) as typeof fetch;
     const resolved = resolvePlatformConfig({ fetch: fetchImpl, timeoutMs: 5 }, {});
-    expect(resolved.fetch).toBe(fetchImpl);
+    await resolved.fetch("https://elsewhere.test/x");
+    expect(calls).toEqual(["https://elsewhere.test/x"]);
     expect(resolved.timeoutMs).toBe(5);
 
     const defaults = resolvePlatformConfig({}, {});
-    expect(defaults.fetch).toBe(globalThis.fetch);
     expect(defaults.timeoutMs).toBe(DEFAULT_TIMEOUT_MS);
   });
 

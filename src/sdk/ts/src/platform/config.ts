@@ -5,9 +5,11 @@
  * Picker, intent graph sync and the OTLP resolvers) reads `apiKey` and `baseUrl`
  * through {@link resolvePlatformConfig}, so one env variable moves all of them.
  *
- * This module imports nothing from the rest of the Platform code, so any module can
- * import it without an import cycle.
+ * This module imports only `user-agent.ts` (a leaf) from the rest of the Platform code,
+ * so any module can import it without an import cycle.
  */
+
+import { sdkUserAgent, withUserAgent } from "./user-agent.js";
 
 /** Default production API root. All paths are relative to it. */
 export const DEFAULT_BASE_URL = "https://app.ratel.sh/api/v1";
@@ -45,6 +47,11 @@ export interface PlatformConfig {
   fetch?: typeof fetch;
   /** Per-request timeout in ms. Each feature has its own default (30 s for most requests). */
   timeoutMs?: number;
+  /**
+   * The `User-Agent` sent to `baseUrl`, `ratel-<client>/<version> <runtime>`. Defaults to
+   * `ratel-sdk-ts/<version> node/<major>`. The CLI names itself here.
+   */
+  userAgent?: string;
 }
 
 /** A {@link PlatformConfig} with each default applied. `apiKey` stays undefined when no key is set. */
@@ -52,8 +59,10 @@ export interface ResolvedPlatformConfig {
   apiKey: string | undefined;
   /** Never ends with a slash. */
   baseUrl: string;
+  /** Sends `userAgent` to each address under `baseUrl`, and nothing more to any other host. */
   fetch: typeof fetch;
   timeoutMs: number;
+  userAgent: string;
 }
 
 type Env = Record<string, string | undefined>;
@@ -69,13 +78,16 @@ export function resolvePlatformConfig(
   options: PlatformConfig = {},
   env: Env = process.env,
 ): ResolvedPlatformConfig {
+  const baseUrl = trimTrailingSlashes(
+    options.baseUrl ?? nonEmpty(env[BASE_URL_ENV]) ?? DEFAULT_BASE_URL,
+  );
+  const userAgent = options.userAgent ?? sdkUserAgent();
   return {
     apiKey: options.apiKey ?? nonEmpty(env[API_KEY_ENV]),
-    baseUrl: trimTrailingSlashes(
-      options.baseUrl ?? nonEmpty(env[BASE_URL_ENV]) ?? DEFAULT_BASE_URL,
-    ),
-    fetch: options.fetch ?? globalThis.fetch,
+    baseUrl,
+    fetch: withUserAgent(options.fetch ?? globalThis.fetch, baseUrl, userAgent),
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    userAgent,
   };
 }
 

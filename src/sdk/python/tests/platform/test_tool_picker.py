@@ -14,6 +14,7 @@ from ratel_ai import ExecutableTool, RankCandidate, RetrieverError, ToolCatalog
 from ratel_ai.platform.runtime import ratel_platform
 from ratel_ai.platform.testing import MockPlatform, json_response
 from ratel_ai.platform.transport import TransportResponse
+from ratel_ai.platform.user_agent import sdk_user_agent
 
 MOCK_BASE_URL = "https://mock.test/api/v1"
 
@@ -64,6 +65,7 @@ async def test_ranks_a_real_custom_tool_catalog_with_the_ids_mockplatform_picked
     assert request.method == "POST"
     assert request.url == f"{MOCK_BASE_URL}/tools/pick"
     assert request.headers["authorization"] == f"Bearer {mock.api_key}"
+    assert request.headers["user-agent"] == sdk_user_agent()
     assert _pick_body(mock) == {"query": "open the config file", "mode": "precise", "top_k": 5}
 
 

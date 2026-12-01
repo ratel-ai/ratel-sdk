@@ -23,6 +23,7 @@ from urllib.request import Request, urlopen
 
 from .config import PlatformConfig
 from .errors import PlatformError, error_from_response
+from .user_agent import sdk_user_agent
 
 __all__ = [
     "PlatformHttpClient",
@@ -202,7 +203,7 @@ class PlatformHttpClient:
         url = self._config.base_url + path + suffix
         logged_path = path + suffix
 
-        request_headers = {"authorization": f"Bearer {api_key}"}
+        request_headers = {"authorization": f"Bearer {api_key}", "user-agent": sdk_user_agent()}
         for name, value in (headers or {}).items():
             request_headers[name.lower()] = value
         encoded: bytes | None = None

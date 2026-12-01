@@ -12,6 +12,7 @@
  */
 
 import { API_KEY_ENV, type DEFAULT_BASE_URL, resolvePlatformConfig } from "../config.js";
+import { sdkUserAgent } from "../user-agent.js";
 
 export { API_KEY_ENV };
 
@@ -47,6 +48,11 @@ export interface RatelOtlpLogsOptions extends RatelOtlpOptions {}
 export interface ResolvedOtlpConfig {
   url: string;
   headers: Record<string, string>;
+  /**
+   * `ratel-sdk-ts/<version> node/<major>`. The OTel exporter puts it in front of its own
+   * User-Agent (`userAgent` option), so the exporter's token stays.
+   */
+  userAgent: string;
 }
 
 /**
@@ -76,7 +82,7 @@ export function resolveOtlpConfig(
       : resolvePlatformConfig({}, env).apiKey;
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  return { url, headers };
+  return { url, headers, userAgent: sdkUserAgent() };
 }
 
 /**

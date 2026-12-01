@@ -1,6 +1,7 @@
 import { openAsBlob } from "node:fs";
 import { PlatformError, resolvePlatformConfig, Transport } from "@ratel-ai/sdk/platform";
 import { CliError, EXIT } from "./errors.js";
+import { CLI_USER_AGENT } from "./version.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -59,7 +60,7 @@ export interface PlatformClient {
  */
 export function platformClient(env: Env): PlatformClient {
   const noRedirect: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
-  const config = resolvePlatformConfig({ fetch: noRedirect }, env);
+  const config = resolvePlatformConfig({ fetch: noRedirect, userAgent: CLI_USER_AGENT }, env);
   if (!config.apiKey) {
     throw new CliError(
       "RATEL_API_KEY is not set. Create a project key on Ratel and set RATEL_API_KEY (and RATEL_BASE_URL for your own Ratel).",
@@ -71,7 +72,12 @@ export function platformClient(env: Env): PlatformClient {
     throw new CliError(`RATEL_BASE_URL is not an address: ${config.baseUrl}`, EXIT.usage, "config");
   }
   const apiKey = config.apiKey;
-  const transport = new Transport({ apiKey, baseUrl: config.baseUrl, fetch: noRedirect });
+  const transport = new Transport({
+    apiKey,
+    baseUrl: config.baseUrl,
+    fetch: noRedirect,
+    userAgent: CLI_USER_AGENT,
+  });
   const id = (value: string) => encodeURIComponent(value);
   return {
     createVersion: (body) => transport.json("POST", "/sandboxes/versions", { body }),
@@ -91,7 +97,8 @@ export function platformClient(env: Env): PlatformClient {
       const where = `${target.method} ${new URL(target.url).pathname}`;
       let response: Response;
       try {
-        response = await fetch(target.url, {
+        // The resolved fetch names the CLI only under RATEL_BASE_URL, never to a storage host.
+        response = await config.fetch(target.url, {
           method: target.method,
           headers,
           body: await openAsBlob(file),

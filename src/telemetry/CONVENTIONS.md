@@ -371,6 +371,28 @@ at most 10k messages, at most 2k tool defs, cache <= input, reasoning <= output)
 (Ratel Cloud), not re-implemented in the helpers. They are recorded here so the mapping is complete; a helper
 does not reject an oversized span, the ingest endpoint does.
 
+## Client identification: `User-Agent` (normative for the Ratel clients)
+
+Each request that a Ratel client sends to a Ratel API names the client and its version, so the
+server knows which versions are in use before a change of a hosted API (ADR 0014 of
+`ratel-ai/ratel`). The value is `ratel-<client>/<version>`, then the runtime:
+
+| Client | `User-Agent` |
+|---|---|
+| CLI (`@ratel-ai/cli`) | `ratel-cli/<version> node/<major>` |
+| TypeScript SDK (`@ratel-ai/sdk`) | `ratel-sdk-ts/<version> node/<major>` |
+| Python SDK (`ratel-ai`) | `ratel-sdk-python/<version> python/<major>.<minor>` |
+
+- `<version>` is the version of the package manifest (`package.json`, `pyproject.toml`), read at run
+  time, so a release cannot forget it.
+- Only requests under the Ratel base URL (`RATEL_BASE_URL`) carry it. A request to another host (a
+  presigned storage address, S3, a model provider) does not.
+- A `User-Agent` that the caller set wins.
+- **Trace export.** The OTLP exporters that the SDKs build (`ratelTraceExporter`, the Ratel log
+  exporter, `configure_telemetry`) put the product token in front of the exporter's own token:
+  `ratel-sdk-ts/0.15.0 node/24 OTel-OTLP-Exporter-JavaScript/0.221.0`. An exporter that the customer
+  builds keeps its own `User-Agent`: the SDK does not change it.
+
 ---
 
 ## Conformance

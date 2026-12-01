@@ -37,6 +37,7 @@ from urllib.parse import quote
 from ..._native import IntentGraph
 from ..config import platform_switch_on, resolve_platform_config
 from ..transport import PlatformTransport, TransportRequest, TransportResponse, UrllibTransport
+from ..user_agent import sdk_user_agent
 from .attach import RatelRuntimeEvents, RuntimeEventSubscription
 from .retry import BackgroundTasks, Clock, Sleep, non_negative, parse_retry_after, start_timer
 from .snapshots import normalize_source_id
@@ -757,8 +758,13 @@ class IntentGraphSync:
         self, method: str, url: str, headers: dict[str, str], body: bytes | None
     ) -> TransportResponse | None:
         s = self._require()
+        # Each call goes to the Ratel endpoint of the graph: it names the SDK.
         request = TransportRequest(
-            method=method, url=url, headers=headers, body=body, timeout=s.timeout
+            method=method,
+            url=url,
+            headers={"user-agent": sdk_user_agent(), **headers},
+            body=body,
+            timeout=s.timeout,
         )
         try:
             return await asyncio.wait_for(s.transport.send(request), s.timeout)

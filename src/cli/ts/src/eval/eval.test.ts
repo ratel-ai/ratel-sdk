@@ -35,7 +35,13 @@ writeFileSync(
   "name: support-demo\ninput:\n  example: hi\nparams:\n  model: { type: enum, options: [x, y], default: y }\n  tone: { type: string, default: friendly }\n  depth: { type: number }\n  verbose: { type: boolean }\n",
 );
 
-type Call = { method: string; path: string; auth: string | undefined; body: string };
+type Call = {
+  method: string;
+  path: string;
+  auth: string | undefined;
+  agent: string | undefined;
+  body: string;
+};
 type Answer = { status: number; body: unknown };
 let server: Server;
 let url: string;
@@ -85,7 +91,7 @@ beforeEach(async () => {
     });
     req.on("end", () => {
       const { method = "", url: path = "", headers } = req;
-      calls.push({ method, path, auth: headers.authorization, body });
+      calls.push({ method, path, auth: headers.authorization, agent: headers["user-agent"], body });
       const next = (answers: Answer[]) =>
         (answers.length > 1 ? answers.shift() : answers[0]) as Answer;
       const route = path.split("?")[0] ?? "";
@@ -157,6 +163,21 @@ const withCounts = (...counts: Array<[pass: number, fail: number, invalid: numbe
 const ended = (...counts: Parameters<typeof withCounts>) => {
   reads = [{ status: 200, body: withCounts(...counts) }];
 };
+
+describe("User-Agent", () => {
+  it("each call names the CLI and the version of its package.json", async () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+    ) as { version: string };
+    ended([3, 0, 0]);
+    await ratel(["run"]);
+    expect(calls.length).toBeGreaterThan(1);
+    const major = process.versions.node.split(".")[0];
+    expect(new Set(calls.map((call) => call.agent))).toEqual(
+      new Set([`ratel-cli/${version} node/${major}`]),
+    );
+  });
+});
 
 describe("exit codes", () => {
   it("0: all cases pass", async () => {

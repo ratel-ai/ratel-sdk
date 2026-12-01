@@ -113,8 +113,8 @@ export function ratelTraceExporter(options: RatelOtlpOptions = {}): OTLPTraceExp
 }
 
 function traceExporter(options: RatelOtlpOptions): OTLPTraceExporter {
-  const { url, headers } = resolveOtlpConfig(options);
-  return new OTLPTraceExporter({ url, headers });
+  const { url, headers, userAgent } = resolveOtlpConfig(options);
+  return new OTLPTraceExporter({ url, headers, userAgent });
 }
 
 /**
