@@ -48,11 +48,11 @@ export function simulate<A = Record<string, unknown>, R = unknown>(
       ...(options.description === undefined ? {} : { description: options.description }),
     });
     const res = await postWithRetry(url, token, body, call.name);
-    const answer = (await res.json().catch(() => null)) as {
-      result?: unknown;
-      error?: string;
-      message?: string;
-    } | null;
+    const parsed: unknown = await res.json().catch(() => null);
+    const answer =
+      parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as { result?: unknown; error?: string; message?: string })
+        : null;
     if (res.ok && answer && "result" in answer) return answer.result as R;
     const reason =
       typeof answer?.message === "string"

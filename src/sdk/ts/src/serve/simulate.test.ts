@@ -125,6 +125,15 @@ describe("simulate", () => {
     ]);
   });
 
+  it("maps a 2xx body that is not a JSON object to simulator_failed", async () => {
+    await fakeRatel([{ status: 200, body: "not json" }]);
+    const response = await run({ orderId: "A1" });
+    expect(response.output).toEqual({ error: "simulator_failed" });
+    expect(response.toolCalls).toEqual([
+      expect.objectContaining({ error: expect.objectContaining({ code: "simulator_failed" }) }),
+    ]);
+  });
+
   it("retries once after a 5xx", async () => {
     const seen = await fakeRatel([
       { status: 503, body: {} },
