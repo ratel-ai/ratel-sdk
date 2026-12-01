@@ -189,6 +189,51 @@ def test_retries_once_after_a_5xx(ratel: Callable[[list[Reply]], FakeRatel]) -> 
     assert len(fake.seen) == 2
 
 
+def test_the_time_limit_covers_the_whole_request_not_each_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A body that comes one byte at a time stops at the limit, though each read is fast."""
+    import time
+
+    from ratel_ai import serve as serve_module
+
+    class Trickle(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            self.rfile.read(int(self.headers.get("content-length") or 0))
+            data = json.dumps({"result": "late"}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            try:
+                for byte in data:
+                    self.wfile.write(bytes([byte]))
+                    self.wfile.flush()
+                    time.sleep(0.1)
+            except OSError:
+                pass
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Trickle)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setattr(serve_module, "_SIMULATE_TIMEOUT_S", 0.5)
+        monkeypatch.setenv("RATEL_BASE_URL", f"http://127.0.0.1:{server.server_address[1]}")
+        monkeypatch.setenv("RATEL_API_KEY", "rtl_run_test-token")
+        started = time.monotonic()
+        response = run_once(lambda args: guarded(lambda: lookup_order(order_id="A1")))
+        elapsed = time.monotonic() - started
+        # Two attempts of 0.5 s each; the body alone needs about 1.6 s per attempt.
+        assert response["output"] == {"error": "simulator_failed"}
+        assert elapsed < 1.5
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_fails_after_two_5xx_and_without_the_variables(
     ratel: Callable[[list[Reply]], FakeRatel], monkeypatch: pytest.MonkeyPatch
 ) -> None:

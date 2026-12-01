@@ -27,7 +27,9 @@ import json
 import os
 import re
 import signal
+import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -681,16 +683,52 @@ def _post_with_retry(url: str, token: str, body: bytes, name: str) -> tuple[int,
             method="POST",
             headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
         )
+        # The limit covers the whole request: the socket timeout alone limits each read.
+        deadline = time.monotonic() + _SIMULATE_TIMEOUT_S
         try:
             with _simulator_opener.open(request, timeout=_SIMULATE_TIMEOUT_S) as response:
-                return response.status, _read_json(response.read())
+                return response.status, _read_json(_read_before(response, deadline))
         except urllib.error.HTTPError as error:
             if error.code < 500 or attempt == 1:
-                return error.code, _read_json(error.read())
+                try:
+                    raw = _read_before(error, deadline)
+                except OSError:
+                    raw = b""
+                return error.code, _read_json(raw)
             failure = error
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
             failure = error
     raise ToolCallError("simulator_failed", f"The tool {name} was not simulated: {failure}")
+
+
+def _read_before(stream: Any, deadline: float) -> bytes:
+    """Read the whole body of `stream`, or raise `TimeoutError` when `deadline` comes first."""
+    sock = _socket_of(stream)
+    chunks: list[bytes] = []
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Ratel's simulator did not answer in time.")
+        # http.client closes the socket once the whole body is in: fileno() is then -1.
+        if sock is not None and sock.fileno() != -1:
+            sock.settimeout(remaining)
+        chunk = stream.read1(65536)
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+
+
+def _socket_of(stream: Any) -> socket.socket | None:
+    """The socket under an HTTP response (HTTPError -> HTTPResponse -> reader -> SocketIO)."""
+    for _ in range(5):
+        if isinstance(stream, socket.socket):
+            return stream
+        stream = (
+            getattr(stream, "fp", None)
+            or getattr(stream, "raw", None)
+            or getattr(stream, "_sock", None)
+        )
+    return None
 
 
 def _read_json(raw: bytes) -> Any:
