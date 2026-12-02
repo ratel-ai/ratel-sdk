@@ -42,7 +42,9 @@ describe("ratelTools with discovery", () => {
     await discoveryReady(hooked);
 
     expect(core.tools.has("refund_order")).toBe(true);
-    expect(core.tools.search("refund an order", 5).map((hit) => hit.toolId)).toContain("refund_order");
+    expect(core.tools.search("refund an order", 5).map((hit) => hit.toolId)).toContain(
+      "refund_order",
+    );
     expect(await core.tools.invoke("refund_order", { order_id: "42" })).toEqual({
       order_id: "42",
       status: "refunded",
