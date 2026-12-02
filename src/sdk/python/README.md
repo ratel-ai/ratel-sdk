@@ -343,14 +343,18 @@ from each response. See
 
 ### A set of tools: `ratel_tools`
 
-`ratel_ai.tools.ratel_tools(tools, fakes=..., declare=True, mapping=None)` takes a list or a
-dict of tools and returns the same shape. For each tool it declares the definition to Ratel (name,
-description, input schema: as `ratel.catalog.definition` log events when OpenTelemetry is set up,
-and in `declaredTools` of each run response), applies the mode of the run like `tool()`, and sets
-the description that the run request gives the tool (`tools.<name>.description`). It never builds
-a catalog. Plain functions work as they are: the name is the dict key or `__name__`, the
-description the docstring, the schema the signature. A framework's tool objects go through a
-`ToolsHookMapping` (`read`, `wrap`, `describe`).
+`ratel_ai.tools.ratel_tools(tools, adapter=None, *, fakes=None, declare=True, discovery=None)`
+takes a list or a dict of tools and returns the same shape. For each tool it declares the
+definition to Ratel (name, description, input schema: as `ratel.catalog.definition` log events when
+OpenTelemetry is set up, and in `declaredTools` of each run response), applies the mode of the run
+like `tool()`, and sets the description that the run request gives the tool
+(`tools.<name>.description`). Plain functions need no adapter: the name is the dict key or
+`__name__`, the description the docstring, the schema the signature. A framework's tool objects go
+through a `ToolsAdapter` (`read`, `wrap`, `describe`, `execute`).
+
+Tool discovery is opt-in: `discovery=ratel(...)` also registers the tools in that instance's
+catalog, and a call through the catalog applies the same modes; `await discovery_ready(tools)`
+settles the registration. Without it, nothing builds a catalog.
 
 ```python
 from ratel_ai.tools import ratel_tools

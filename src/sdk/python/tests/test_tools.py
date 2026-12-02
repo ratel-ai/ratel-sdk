@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+import subprocess
 import sys
 import urllib.request
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any, Callable
 
 import pytest
@@ -20,7 +23,9 @@ from ratel_ai.serve import (
     declared_tools,
     start_server,
 )
-from ratel_ai.tools import ToolFacts, ratel_tools
+from ratel_ai.tools import FunctionTools, ToolFacts, _from_text, discovery_ready, ratel_tools
+
+PACKAGE = Path(__file__).resolve().parents[1] / "ratel_ai"
 
 calls: list[dict[str, Any]] = []
 
@@ -224,7 +229,7 @@ def test_a_framework_mapping_without_describe_refuses_an_override(
 ) -> None:
     def run(args: RunArgs) -> Any:
         try:
-            ratel_tools([_Object("refund_order", refund_order)], mapping=_NoDescribe())  # type: ignore[arg-type]
+            ratel_tools([_Object("refund_order", refund_order)], _NoDescribe())  # type: ignore[arg-type]
         except ToolCallError as error:
             return error.code
         return "applied"
@@ -239,7 +244,7 @@ def test_a_framework_mapping_wraps_the_function_the_framework_calls(
     def run(args: RunArgs) -> Any:
         hooked = ratel_tools(
             [_Object("refund_order", refund_order)],
-            mapping=_NoDescribe(),  # type: ignore[arg-type]
+            _NoDescribe(),  # type: ignore[arg-type]
             fakes=FAKES,
         )
         return hooked[0].function(order_id="42")
@@ -249,13 +254,65 @@ def test_a_framework_mapping_wraps_the_function_the_framework_calls(
     }
 
 
-def test_never_starts_tool_discovery() -> None:
-    before = {name for name in sys.modules if name.startswith("ratel_ai.")}
-    ratel_tools([refund_order])
-    after = {name for name in sys.modules if name.startswith("ratel_ai.")}
-    assert after - before <= {"ratel_ai.telemetry"}
-    import ratel_ai.tools as tools_module
+def test_never_loads_the_native_engine_without_discovery(tmp_path: Path) -> None:
+    package = tmp_path / "ratel_ai"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    for module in ("serve.py", "tools.py"):
+        shutil.copy(PACKAGE / module, package / module)
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(tmp_path)!r})\n"
+        "from ratel_ai.tools import ratel_tools\n"
+        "def refund_order(order_id: str) -> dict:\n"
+        "    return {'order_id': order_id}\n"
+        "hooked = ratel_tools([refund_order])\n"
+        "assert hooked[0](order_id='1') == {'order_id': '1'}\n"
+        "assert 'ratel_ai._native' not in sys.modules\n"
+        "assert 'ratel_ai.catalog' not in sys.modules\n"
+        "print('ok')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert result.stdout.strip() == "ok", result.stderr
 
-    source = open(tools_module.__file__).read()
-    for discovery in ("ToolCatalog", "ToolRegistry", "_native", "ratel("):
-        assert discovery not in source
+
+def test_the_adapter_is_the_second_argument() -> None:
+    hooked = ratel_tools([refund_order], FunctionTools(), fakes=FAKES)
+    assert hooked[0](order_id="42") == {"order_id": "42", "status": "refunded for real"}
+
+
+def test_reads_pep_604_hints_from_their_text() -> None:
+    assert _from_text("str | None") is str
+    assert _from_text("Optional[int]") is int
+    assert _from_text("list[str]") is list
+    assert _from_text("str | int") is Any
+
+
+async def test_discovery_registers_the_tools_in_the_given_catalog() -> None:
+    from ratel_ai import ratel
+
+    core = ratel()
+    hooked = ratel_tools([refund_order], discovery=core)
+    await discovery_ready(hooked)
+    assert core.tools.has("refund_order")
+    assert await core.tools.invoke("refund_order", {"order_id": "42"}) == {
+        "order_id": "42",
+        "status": "refunded for real",
+    }
+
+
+async def test_without_discovery_no_catalog_has_the_tools() -> None:
+    from ratel_ai import ratel
+
+    core = ratel()
+    await discovery_ready(ratel_tools([refund_order]))
+    assert not core.tools.has("refund_order")
+
+
+def test_discovery_needs_an_adapter_that_runs_a_tool() -> None:
+    from ratel_ai import ratel
+
+    with pytest.raises(TypeError, match="needs an adapter with execute"):
+        ratel_tools([_Object("refund_order", refund_order)], _NoDescribe(), discovery=ratel())  # type: ignore[arg-type]

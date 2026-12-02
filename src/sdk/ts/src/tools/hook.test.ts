@@ -13,9 +13,9 @@ vi.mock("../../native/index.cjs", () => {
 });
 
 const { clearDeclaredTools } = await import("../serve/declared.js");
-const { applyToolsHook, declaredTools } = await import("./index.js");
+const { ratelTools, declaredTools } = await import("./index.js");
 const { resetDeclaredHashes } = await import("./hook.js");
-type Mapping = import("./index.js").ToolsHookMapping<FakeTool>;
+type Mapping = import("./index.js").ToolsAdapter<FakeTool>;
 
 /** A tool of a made-up framework: a list of objects with `name`, `description` and `run`. */
 interface FakeTool {
@@ -84,7 +84,7 @@ async function runOnce(
 ) {
   const handle = await serve(
     async () =>
-      agent(applyToolsHook(tools(), mapping, { fakes: { refund_order: { status: "faked" } } })),
+      agent(ratelTools(tools(), mapping, { fakes: { refund_order: { status: "faked" } } })),
     { port: 0, host: "127.0.0.1" },
   );
   handles.push(handle);
@@ -108,15 +108,15 @@ async function runOnce(
 const refund = (hooked: FakeTool[]) =>
   (hooked[0]?.run as NonNullable<FakeTool["run"]>)({ order_id: "42" }, "ctx");
 
-describe("applyToolsHook", () => {
+describe("ratelTools", () => {
   it("returns the tools in the shape it got, and leaves a tool with nothing to run as it is", () => {
     const list = tools();
-    const hooked = applyToolsHook(list, mapping);
+    const hooked = ratelTools(list, mapping);
     expect(hooked).toHaveLength(2);
     expect(hooked[1]).toBe(list[1]);
     expect(hooked[0]).not.toBe(list[0]);
 
-    const record = applyToolsHook(
+    const record = ratelTools(
       { refund: list[0] as FakeTool },
       {
         ...mapping,
@@ -127,8 +127,8 @@ describe("applyToolsHook", () => {
   });
 
   it("declares the full definitions once, as catalog definition events and for the run response", () => {
-    applyToolsHook(tools(), mapping);
-    applyToolsHook(tools(), mapping);
+    ratelTools(tools(), mapping);
+    ratelTools(tools(), mapping);
 
     expect(declaredTools()).toEqual([
       {
@@ -146,13 +146,13 @@ describe("applyToolsHook", () => {
   });
 
   it("declares nothing with declare: false", () => {
-    applyToolsHook(tools(), mapping, { declare: false });
+    ratelTools(tools(), mapping, { declare: false });
     expect(declaredTools()).toEqual([]);
     expect(logExporter.getFinishedLogRecords()).toHaveLength(0);
   });
 
   it("runs the real tool outside a run", async () => {
-    const result = await refund(applyToolsHook(tools(), mapping));
+    const result = await refund(ratelTools(tools(), mapping));
     expect(result).toEqual({ order_id: "42", status: "refunded for real", context: "ctx" });
   });
 
@@ -173,7 +173,7 @@ describe("applyToolsHook", () => {
 
   it("fails with no_fake when a simulated tool has no fake", async () => {
     const handle = await serve(
-      async () => refund(applyToolsHook(tools(), mapping)).catch((e: { code?: string }) => e.code),
+      async () => refund(ratelTools(tools(), mapping)).catch((e: { code?: string }) => e.code),
       { port: 0, host: "127.0.0.1" },
     );
     handles.push(handle);
@@ -229,7 +229,7 @@ describe("applyToolsHook", () => {
     const handle = await serve(
       async () => {
         try {
-          applyToolsHook(tools(), noDescribe);
+          ratelTools(tools(), noDescribe);
           return "applied";
         } catch (error) {
           return (error as { code?: string }).code;

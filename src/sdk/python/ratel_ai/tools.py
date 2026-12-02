@@ -6,6 +6,9 @@ from ratel_ai.tools import ratel_tools
 tools = ratel_tools([lookup_order, refund_order], fakes={"refund_order": {"status": "refunded"}})
 ```
 
+The signature is `ratel_tools(tools, adapter, *, fakes, declare, discovery)`. The adapter (a
+`ToolsAdapter`) maps a framework's tool objects onto the hook; plain functions need none.
+
 For each tool it:
 
 1. declares its definition to Ratel (name, description, input schema): as the
@@ -17,17 +20,19 @@ For each tool it:
 3. inside a run whose request sets a description for the tool, sets that description, the one the
    model sees.
 
-It never builds a catalog and never starts tool discovery. Plain functions work as they are: the
-name is the key of a mapping or the function's `__name__`, the description its docstring, the
-input schema comes from its signature. A framework's tool objects work through a
-`ToolsHookMapping`. Context functions that the code calls on its own (not the model) use
+Tool discovery is opt-in: with `discovery=ratel(...)`, the hook also registers the tools in that
+instance's catalog (`await discovery_ready(tools)` settles it). Without it, nothing builds a
+catalog. Plain functions work as they are: the name is the key of a mapping or the function's
+`__name__`, the description its docstring, the input schema comes from its signature. Context
+functions that the code calls on its own (not the model) use
 `ratel_ai.serve.tool`: they get the modes and are not declared.
 """
 
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Mapping, Sequence
+import typing
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Generic, Protocol, TypeVar, Union, cast, get_args, get_origin
 
@@ -42,7 +47,8 @@ from ratel_ai.serve import (
 __all__ = [
     "FunctionTools",
     "ToolFacts",
-    "ToolsHookMapping",
+    "ToolsAdapter",
+    "discovery_ready",
     "ratel_tools",
 ]
 
@@ -65,8 +71,12 @@ class ToolFacts:
     input_schema: Any = None
 
 
-class ToolsHookMapping(Protocol[T]):
-    """How one framework's tools map onto the hook. Each method returns a copy."""
+class ToolsAdapter(Protocol[T]):
+    """How one framework's tools map onto the hook: the second argument of `ratel_tools`.
+
+    Each method returns a copy. `describe` and `execute` are optional: without `describe`, a run
+    that sets a description fails with `override_unsupported`; tool discovery needs `execute`.
+    """
 
     def read(self, tool: T, key: str | None) -> ToolFacts | None:
         """The facts of a tool, or None to leave it as it is, undeclared. `key`: its mapping key."""
@@ -78,6 +88,10 @@ class ToolsHookMapping(Protocol[T]):
 
     def describe(self, tool: T, description: str) -> T:
         """A copy of the tool with another description, the one the model sees."""
+        ...
+
+    def execute(self, tool: T, args: dict[str, Any]) -> Any:
+        """Run a tool with its arguments outside the framework (sync, or an awaitable)."""
         ...
 
 
@@ -106,17 +120,24 @@ class FunctionTools(Generic[T]):
         tool.__doc__ = description
         return tool
 
+    def execute(self, tool: Any, args: dict[str, Any]) -> Any:
+        """Call the function with the arguments as keywords."""
+        return tool(**args)
+
 
 _emitted_hashes: dict[str, str] = {}
 _FUNCTIONS: FunctionTools[Any] = FunctionTools()
+# The registration of the tools of each call with `discovery`, by the id of what it returned.
+_registrations: dict[int, Awaitable[None]] = {}
 
 
 def ratel_tools(
     tools: Mapping[str, T] | Sequence[T],
+    adapter: ToolsAdapter[T] | None = None,
     *,
     fakes: Mapping[str, Any] | None = None,
     declare: bool = True,
-    mapping: ToolsHookMapping[T] | None = None,
+    discovery: Any = None,
 ) -> Any:
     """Declare the tools, apply the modes of each run and the description that a run sets.
 
@@ -127,10 +148,17 @@ def ratel_tools(
         fakes: The fake of each tool, by name, for mode `simulated`: a function called with the
             arguments of the tool (async when the tool is async), or a fixed answer. A simulated
             tool with no fake fails with the code `no_fake`, and it never runs.
+        adapter: How to read and wrap the tools of a framework. Default: plain functions.
+        fakes: The fake of each tool, by name (see above).
         declare: Declare the definitions to Ratel. Default: True.
-        mapping: How to read and wrap the tools of a framework. Default: plain functions.
+        discovery: A `ratel(...)` instance, to opt in to tool discovery: the tools are also
+            registered in its catalog, and a call through the catalog applies the same modes.
+            Default: None, and nothing builds a catalog.
     """
-    hook_mapping = cast("ToolsHookMapping[Any]", mapping or _FUNCTIONS)
+    hook_mapping = cast("ToolsAdapter[Any]", adapter or _FUNCTIONS)
+    if discovery is not None and not callable(getattr(hook_mapping, "execute", None)):
+        raise TypeError("ratel: tool discovery needs an adapter with execute")
+    discovered: list[tuple[ToolFacts, Any]] = []
     fake_of = dict(fakes or {})
     declared: list[ToolFacts] = []
 
@@ -155,6 +183,8 @@ def ratel_tools(
                     "and this framework cannot change it.",
                 )
             hooked = describe(hooked, description)
+        if discovery is not None:
+            discovered.append((facts, hooked))
         return hooked
 
     if isinstance(tools, Mapping):
@@ -163,7 +193,47 @@ def ratel_tools(
         result = [hook(value, None) for value in tools]
     if declare:
         _declare(declared)
+    if discovery is not None:
+        _registrations[id(result)] = _register(discovery, hook_mapping, discovered)
     return result
+
+
+def discovery_ready(tools: Any) -> Awaitable[None]:
+    """The registration of tools that `ratel_tools` returned with `discovery`.
+
+    Await it: it drives the catalog's dense preparation and raises when the catalog refused the
+    tools. For tools hooked without `discovery`, it completes at once.
+    """
+    pending = _registrations.pop(id(tools), None)
+    return pending if pending is not None else _done()
+
+
+async def _done() -> None:
+    return None
+
+
+def _register(
+    discovery: Any, adapter: ToolsAdapter[Any], discovered: Sequence[tuple[ToolFacts, Any]]
+) -> Awaitable[None]:
+    # Loaded only here: tool discovery is the one path that needs the native engine.
+    from ratel_ai.catalog import ExecutableTool
+
+    def executor(hooked: Any) -> Callable[[dict[str, Any]], Any]:
+        # The hooked tool already applies the mode of the run.
+        return lambda args: adapter.execute(hooked, dict(args or {}))
+
+    batch = [
+        ExecutableTool(
+            id=facts.name,
+            name=facts.name,
+            description=facts.description,
+            input_schema=facts.input_schema if isinstance(facts.input_schema, dict) else {},
+            output_schema={},
+            execute=executor(hooked),
+        )
+        for facts, hooked in discovered
+    ]
+    return cast("Awaitable[None]", discovery.tools.register(batch))
 
 
 def _fake(
@@ -237,10 +307,7 @@ def _schema_of(function: Callable[..., Any]) -> dict[str, Any]:
         signature = inspect.signature(function)
     except (TypeError, ValueError):
         return {"type": "object"}
-    try:
-        hints = inspect.get_annotations(function, eval_str=True)
-    except Exception:
-        hints = {}
+    hints = _hints_of(function)
     properties: dict[str, Any] = {}
     required: list[str] = []
     for name, parameter in signature.parameters.items():
@@ -253,6 +320,44 @@ def _schema_of(function: Callable[..., Any]) -> dict[str, Any]:
     if required:
         schema["required"] = required
     return schema
+
+
+def _hints_of(function: Callable[..., Any]) -> dict[str, Any]:
+    """The type hints of a function, resolved.
+
+    On Python 3.9, a PEP 604 hint (`str | None`) written as a string cannot be evaluated: it is
+    read from its text instead.
+    """
+    try:
+        return typing.get_type_hints(function)
+    except Exception:
+        raw = getattr(function, "__annotations__", {}) or {}
+        return {
+            name: _from_text(hint) if isinstance(hint, str) else hint for name, hint in raw.items()
+        }
+
+
+_TEXT_TYPES: dict[str, Any] = {
+    "str": str,
+    "int": int,
+    "float": float,
+    "bool": bool,
+    "dict": dict,
+    "list": list,
+}
+
+
+def _from_text(hint: str) -> Any:
+    """A type from the text of a simple hint: `str`, `str | None`, `Optional[int]`, `list[str]`."""
+    text = hint.strip()
+    for prefix in ("Optional[", "typing.Optional["):
+        if text.startswith(prefix) and text.endswith("]"):
+            return _from_text(text[len(prefix) : -1])
+    options = [part.strip() for part in text.split("|") if part.strip() not in ("None", "")]
+    if len(options) == 1:
+        base = options[0].split("[", 1)[0]
+        return _TEXT_TYPES.get(base, Any)
+    return Any
 
 
 def _type_schema(hint: Any) -> dict[str, Any]:
