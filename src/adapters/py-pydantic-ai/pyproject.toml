@@ -5,18 +5,18 @@ build-backend = "hatchling.build"
 [project]
 name = "ratel-ai-pydantic-ai"
 version = "0.1.0"
-description = "Pydantic AI adapter for Ratel: ratel_tools() declares an agent's tools to Ratel and applies the tool modes of each sandbox run."
+description = "Ratel for Pydantic AI: serve(agent), with_ratel(agent) and fake(tool, fn), so a Pydantic AI agent runs in a Ratel sandbox."
 readme = "README.md"
 license = { file = "LICENSE.md" }
 authors = [{ name = "Agentified" }]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["pydantic-ai", "ai-agents", "evals", "sandbox", "ratel"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Intended Audience :: Developers",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-dependencies = ["ratel-ai>=0.15.0", "pydantic-ai-slim>=1.0"]
+dependencies = ["ratel-ai>=0.15.0", "pydantic-ai-slim>=2.77,<3"]
 
 [project.urls]
 Homepage = "https://github.com/ratel-ai/ratel-sdk"
@@ -29,6 +29,8 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.6",
     "mypy>=1.11",
+    # The MCP server of the tests and Pydantic AI's MCP client.
+    "pydantic-ai-slim[mcp]",
     # Direct, so uv takes the local source of the SDK's unreleased telemetry floor.
     "ratel-ai-telemetry>=0.6.0",
 ]
@@ -39,11 +41,11 @@ ratel-ai = { path = "../../sdk/python" }
 ratel-ai-telemetry = { path = "../../telemetry/python" }
 
 [tool.hatch.build.targets.wheel]
-packages = ["ratel_pydantic_ai"]
+packages = ["ratel_ai_pydantic_ai"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "W", "D"]
@@ -57,8 +59,8 @@ convention = "google"
 
 # CI runs `uv run mypy` with no arguments in each src/adapters/py-* package: `files` says what.
 [tool.mypy]
-files = ["ratel_pydantic_ai", "tests", "examples"]
-python_version = "3.10"
+files = ["ratel_ai_pydantic_ai", "tests", "examples"]
+python_version = "3.11"
 strict = true
 warn_unused_ignores = true
 
