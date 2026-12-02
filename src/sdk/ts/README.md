@@ -1885,14 +1885,26 @@ second argument, `{ name }`: a fake that takes an optional second parameter of i
 
 ### The tools hook (`@ratel-ai/sdk/tools`)
 
-`applyToolsHook(tools, mapping, options)` is the shared core of each adapter's `ratelTools()`. It
-takes a record or a list of a framework's tools and returns the same shape. For each tool that the
-`mapping` reads, it declares the definition to Ratel (name, description, input schema: as
-`ratel.catalog.definition` log events when telemetry is set up, and in `declaredTools` of each run
-response), applies the mode of the run like `tool()`, and sets the description that the run request
-gives the tool (`tools.<name>.description`). It never builds a catalog and never loads the native
-engine. A mapping is `read(tool, key)`, `wrap(tool, call)` and `describe(tool, description)`;
-`declare: false` turns the declaration off, `fakes` holds the fake of each tool by name.
+`ratelTools(tools, adapter, options)` takes a record or a list of a framework's tools and returns
+the same shape. The adapter is a `ToolsAdapter` (`read`, `wrap`, `describe`, `execute`): each
+adapter package exports one at its `/tools` subpath. For each tool that the adapter reads, it
+declares the definition to Ratel (name, description, input schema: as `ratel.catalog.definition`
+log events when telemetry is set up, and in `declaredTools` of each run response), applies the
+mode of the run like `tool()`, and sets the description that the run request gives the tool
+(`tools.<name>.description`). `declare: false` turns the declaration off, and `fakes` holds the
+fake of each tool by name.
+
+Tool discovery is opt-in: `discovery: ratel(config)` also registers the tools in that instance's
+catalog, and a call through the catalog applies the same modes; `await discoveryReady(tools)` for
+the registration to settle. Without it, the hook never loads the native engine.
+
+```ts
+import { ratelTools } from "@ratel-ai/sdk/tools";
+
+const tools = ratelTools({ lookupOrder, refundOrder }, adapter, {
+  fakes: { refundOrder: { status: "refunded" } },
+});
+```
 
 ## Package layout
 
