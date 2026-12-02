@@ -1,4 +1,4 @@
-"""The tools hook: `ratel_ai.tools.ratel_tools`."""
+"""The tools hook: `ratel_ai.tools.hook_tool` and `ratel_tools`."""
 
 from __future__ import annotations
 
@@ -23,7 +23,15 @@ from ratel_ai.serve import (
     declared_tools,
     start_server,
 )
-from ratel_ai.tools import FunctionTools, ToolFacts, _from_text, discovery_ready, ratel_tools
+from ratel_ai.tools import (
+    FunctionTools,
+    ToolFacts,
+    _clear_pending,
+    _from_text,
+    flush_tool_definitions,
+    hook_tool,
+    ratel_tools,
+)
 
 PACKAGE = Path(__file__).resolve().parents[1] / "ratel_ai"
 
@@ -58,6 +66,7 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Logger]:
     import ratel_ai.tools as tools_module
 
     monkeypatch.setattr(tools_module, "_emitted_hashes", {})
+    _clear_pending()
     _clear_declared_tools()
     calls.clear()
     yield logger
@@ -110,8 +119,9 @@ def test_returns_the_shape_it_got_and_leaves_what_it_cannot_read() -> None:
     assert list(ratel_tools({"refund": refund_order})) == ["refund"]
 
 
-def test_declares_the_full_definitions_once(clean: _Logger) -> None:
-    ratel_tools([refund_order])
+def test_keeps_the_definitions_in_the_registry_and_sends_nothing_while_hooking(
+    clean: _Logger,
+) -> None:
     ratel_tools([refund_order])
     schema = {
         "type": "object",
@@ -121,6 +131,15 @@ def test_declares_the_full_definitions_once(clean: _Logger) -> None:
     assert declared_tools() == [
         {"name": "refund_order", "description": "Refunds an order.", "inputSchema": schema}
     ]
+    assert clean.events == []
+
+
+def test_flushes_each_definition_once(clean: _Logger) -> None:
+    first = ratel_tools([refund_order])
+    second = ratel_tools([refund_order])
+    first[0](order_id="1")
+    second[0](order_id="2")
+    flush_tool_definitions()
     assert len(clean.events) == 1
     event = clean.events[0]
     assert event["event_name"] == "ratel.catalog.definition"
@@ -129,10 +148,94 @@ def test_declares_the_full_definitions_once(clean: _Logger) -> None:
     assert event["attributes"]["ratel.catalog.description"] == "Refunds an order."
 
 
-def test_declares_nothing_with_declare_false(clean: _Logger) -> None:
-    ratel_tools([refund_order], declare=False)
-    assert declared_tools() == []
+def test_keeps_the_definitions_until_telemetry_is_set_up(
+    clean: _Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(telemetry, "_ENABLED", False)
+    ratel_tools([refund_order])[0](order_id="1")
     assert clean.events == []
+    monkeypatch.setattr(telemetry, "_ENABLED", True)
+    flush_tool_definitions()
+    assert [e["attributes"]["ratel.catalog.id"] for e in clean.events] == ["refund_order"]
+
+
+def test_wraps_a_tool_once_when_it_is_hooked_twice(start: Callable[..., str]) -> None:
+    def run(args: RunArgs) -> Any:
+        hooked = ratel_tools(ratel_tools([refund_order], fakes=FAKES))
+        return hooked[0](order_id="42")
+
+    assert len(post(start(run), {"refund_order": {"mode": "simulated"}})["toolCalls"]) == 1
+
+
+def test_hook_tool_hooks_one_function_with_its_fake(start: Callable[..., str]) -> None:
+    def run(args: RunArgs) -> Any:
+        refund = hook_tool(refund_order, fake=lambda order_id, reason=None: {"order": order_id})
+        return refund(order_id="42")
+
+    body = post(start(run), {"refund_order": {"mode": "simulated"}})
+    assert body["output"] == {"order": "42"}
+    assert body["toolCalls"][0]["name"] == "refund_order"
+    assert calls == []
+
+
+def test_hook_tool_takes_a_name_and_a_fixed_fake_for_an_async_tool(
+    start: Callable[..., str],
+) -> None:
+    def run(args: RunArgs) -> Any:
+        lookup = hook_tool(lookup_order, fake={"status": "faked"}, name="find_order")
+        return asyncio.run(lookup(order_id="7"))
+
+    body = post(start(run), {"find_order": {"mode": "simulated"}})
+    assert body["output"] == {"status": "faked"}
+    assert [tool["name"] for tool in body["declaredTools"]] == ["find_order"]
+
+
+MYPY_SNIPPET = """
+from ratel_ai.tools import hook_tool
+
+def refund(order_id: str) -> dict[str, str]:
+    return {"order_id": order_id}
+
+async def lookup(order_id: str) -> dict[str, str]:
+    return {"order_id": order_id}
+
+def right(order_id: str) -> dict[str, str]:
+    return {"status": "faked"}
+
+def wrong_output(order_id: str) -> int:
+    return 1
+
+def wrong_input(order: int) -> dict[str, str]:
+    return {}
+
+hook_tool(refund, fake=right)
+hook_tool(refund, fake={"status": "faked"})
+hook_tool(lookup, fake=right)
+hook_tool(refund, fake=wrong_output)  # line 21
+hook_tool(refund, fake=wrong_input)  # line 22
+hook_tool(refund, fake=42)  # line 23
+hook_tool(lookup, fake=wrong_output)  # line 24
+"""
+
+
+def test_mypy_rejects_a_fake_of_the_wrong_shape(tmp_path: Path) -> None:
+    mypy = Path(sys.executable).with_name("mypy")
+    if not mypy.exists():
+        pytest.skip("mypy is not installed")
+    snippet = tmp_path / "fakes.py"
+    snippet.write_text(MYPY_SNIPPET.lstrip())
+    result = subprocess.run(
+        [str(mypy), "--strict", "--no-incremental", str(snippet)],
+        capture_output=True,
+        text=True,
+        cwd=PACKAGE.parent,
+    )
+    lines = {
+        int(line.split(":")[1])
+        for line in result.stdout.splitlines()
+        if line.startswith(str(snippet)) and ": error:" in line
+    }
+    assert lines == {21, 22, 23, 24}, result.stdout
 
 
 def test_runs_the_real_tool_outside_a_run() -> None:
@@ -254,7 +357,7 @@ def test_a_framework_mapping_wraps_the_function_the_framework_calls(
     }
 
 
-def test_never_loads_the_native_engine_without_discovery(tmp_path: Path) -> None:
+def test_never_loads_the_native_engine(tmp_path: Path) -> None:
     package = tmp_path / "ratel_ai"
     package.mkdir()
     (package / "__init__.py").write_text("")
@@ -288,31 +391,3 @@ def test_reads_pep_604_hints_from_their_text() -> None:
     assert _from_text("Optional[int]") is int
     assert _from_text("list[str]") is list
     assert _from_text("str | int") is Any
-
-
-async def test_discovery_registers_the_tools_in_the_given_catalog() -> None:
-    from ratel_ai import ratel
-
-    core = ratel()
-    hooked = ratel_tools([refund_order], discovery=core)
-    await discovery_ready(hooked)
-    assert core.tools.has("refund_order")
-    assert await core.tools.invoke("refund_order", {"order_id": "42"}) == {
-        "order_id": "42",
-        "status": "refunded for real",
-    }
-
-
-async def test_without_discovery_no_catalog_has_the_tools() -> None:
-    from ratel_ai import ratel
-
-    core = ratel()
-    await discovery_ready(ratel_tools([refund_order]))
-    assert not core.tools.has("refund_order")
-
-
-def test_discovery_needs_an_adapter_that_runs_a_tool() -> None:
-    from ratel_ai import ratel
-
-    with pytest.raises(TypeError, match="needs an adapter with execute"):
-        ratel_tools([_Object("refund_order", refund_order)], _NoDescribe(), discovery=ratel())  # type: ignore[arg-type]

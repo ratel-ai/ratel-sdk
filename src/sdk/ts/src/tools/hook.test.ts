@@ -13,7 +13,9 @@ vi.mock("../../native/index.cjs", () => {
 });
 
 const { clearDeclaredTools } = await import("../serve/declared.js");
-const { ratelTools, declaredTools } = await import("./index.js");
+const { ratelTools, declaredTools, flushToolDefinitions, hookTool, withFake } = await import(
+  "./index.js"
+);
 const { resetDeclaredHashes } = await import("./hook.js");
 type Mapping = import("./index.js").ToolsAdapter<FakeTool>;
 
@@ -126,10 +128,8 @@ describe("ratelTools", () => {
     expect(Object.keys(record)).toEqual(["refund"]);
   });
 
-  it("declares the full definitions once, as catalog definition events and for the run response", () => {
+  it("keeps the definitions in the registry and sends nothing while hooking", () => {
     ratelTools(tools(), mapping);
-    ratelTools(tools(), mapping);
-
     expect(declaredTools()).toEqual([
       {
         name: "refund_order",
@@ -137,6 +137,16 @@ describe("ratelTools", () => {
         inputSchema: { type: "object", properties: { order_id: { type: "string" } } },
       },
     ]);
+    expect(logExporter.getFinishedLogRecords()).toHaveLength(0);
+  });
+
+  it("flushes each definition once, as a catalog definition event", async () => {
+    const first = ratelTools(tools(), mapping);
+    const second = ratelTools(tools(), mapping);
+    await refund(first);
+    await refund(second);
+    flushToolDefinitions();
+
     const events = logExporter.getFinishedLogRecords();
     expect(events).toHaveLength(1);
     expect(events[0]?.eventName).toBe("ratel.catalog.definition");
@@ -145,10 +155,29 @@ describe("ratelTools", () => {
     expect(events[0]?.attributes["ratel.catalog.description"]).toBe("Refunds an order.");
   });
 
-  it("declares nothing with declare: false", () => {
-    ratelTools(tools(), mapping, { declare: false });
-    expect(declaredTools()).toEqual([]);
-    expect(logExporter.getFinishedLogRecords()).toHaveLength(0);
+  it("wraps a tool once when its record is hooked twice", async () => {
+    const hooked = ratelTools(ratelTools(tools(), mapping), mapping);
+    const { body } = await runOnce({ refund_order: { mode: "live" } }, async () => refund(hooked));
+    expect(body.toolCalls).toHaveLength(1);
+  });
+
+  it("takes the fake a tool carries, and a fake of the options wins over it", async () => {
+    const carrying = [withFake(tools()[0] as FakeTool, { status: "carried" })];
+    const carried = await runOnce({}, async () => refund(ratelTools(carrying, mapping)));
+    expect(carried.body.output).toEqual({ status: "carried" });
+    const given = await runOnce({}, async () =>
+      refund(ratelTools(carrying, mapping, { fakes: { refund_order: { status: "given" } } })),
+    );
+    expect(given.body.output).toEqual({ status: "given" });
+  });
+
+  it("hooks one tool with hookTool, by the name the adapter reads", async () => {
+    const one = hookTool(tools()[0] as FakeTool, mapping, { fake: { status: "one" } });
+    const { body } = await runOnce({}, async () =>
+      (one.run as NonNullable<FakeTool["run"]>)({}, "c"),
+    );
+    expect(body.output).toEqual({ status: "one" });
+    expect(body.toolCalls[0].name).toBe("refund_order");
   });
 
   it("runs the real tool outside a run", async () => {

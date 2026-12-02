@@ -341,26 +341,33 @@ schema=)` lets Ratel answer a simulated call from a recorded call or its model, 
 from each response. See
 [`examples/sandbox-python-agent`](../../../examples/sandbox-python-agent/README.md).
 
-### A set of tools: `ratel_tools`
+### The tools hook: `hook_tool` and `ratel_tools`
 
-`ratel_ai.tools.ratel_tools(tools, adapter=None, *, fakes=None, declare=True, discovery=None)`
-takes a list or a dict of tools and returns the same shape. For each tool it declares the
-definition to Ratel (name, description, input schema: as `ratel.catalog.definition` log events when
-OpenTelemetry is set up, and in `declaredTools` of each run response), applies the mode of the run
-like `tool()`, and sets the description that the run request gives the tool
-(`tools.<name>.description`). Plain functions need no adapter: the name is the dict key or
-`__name__`, the description the docstring, the schema the signature. A framework's tool objects go
-through a `ToolsAdapter` (`read`, `wrap`, `describe`, `execute`).
+`ratel_ai.tools.hook_tool(tool, adapter=None, *, fake=..., name=None)` hooks one tool and keeps
+its signature. With a plain function, mypy checks the fake against it: a function of the same
+arguments that returns the same result (an awaitable of it for an async tool), or a fixed result.
+A framework adapter's tool constructor calls it (Pydantic AI: `Tool(refund_order, fake=...)` of
+`ratel_ai_pydantic_ai`).
 
-Tool discovery is opt-in: `discovery=ratel(...)` also registers the tools in that instance's
-catalog, and a call through the catalog applies the same modes; `await discovery_ready(tools)`
-settles the registration. Without it, nothing builds a catalog.
+`ratel_ai.tools.ratel_tools(tools, adapter=None, *, fakes=None)` hooks the tools the agent did not
+construct (an MCP server's, a toolkit's). It takes a list or a dict of tools and returns the same
+shape.
+
+Each hooked tool applies the mode of the run like `tool()`, and takes the description that the run
+request gives it (`tools.<name>.description`). It goes into the registry of declared tools, listed
+in `declaredTools` of each run response. Hooking does no I/O: the definitions go out as
+`ratel.catalog.definition` log events, once each per process, on the first hooked call after
+OpenTelemetry is set up (or `flush_tool_definitions()`). Plain functions need no adapter: the name
+is the dict key or `__name__`, the description the docstring, the schema the signature. A
+framework's tool objects go through a `ToolsAdapter` (`read`, `wrap`, `describe`).
 
 ```python
-from ratel_ai.tools import ratel_tools
+from ratel_ai.tools import hook_tool, ratel_tools
+
+refund = hook_tool(refund_order, fake=lambda order_id: {"order_id": order_id, "status": "refunded"})
 
 def run(args: RunArgs) -> dict:
-    tools = ratel_tools([lookup_order, refund_order], fakes={"refund_order": {"status": "refunded"}})
+    tools = [refund, *ratel_tools(mcp_tools, adapter, fakes={"create_issue": {"id": 1}})]
     return my_agent(tools).reply(args.input)
 ```
 

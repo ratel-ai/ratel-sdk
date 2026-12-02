@@ -3,6 +3,10 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["src/aisdk.type-test.ts", "src/telemetry-wiring.type-test.ts"],
+  "include": [
+    "src/aisdk.type-test.ts",
+    "src/telemetry-wiring.type-test.ts",
+    "src/tools-hook.type-test.ts"
+  ],
   "exclude": []
 }
