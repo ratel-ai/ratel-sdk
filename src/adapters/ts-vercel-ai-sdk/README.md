@@ -216,6 +216,33 @@ range declared in this package can see that.
   your hook throws, you lose your own attributes for that span and nothing else — Ratel's
   controlled overlays still land.
 
+## Run the agent on Ratel: `serve`, `fake`, `withRatel`
+
+`serve(agent, { fakes })` is the entry point of an agent's image for Ratel's evals. It answers Ratel's run requests (`POST /ratel/run`) and applies each run's tool modes: `simulated` answers from a fake, `recorded` from the run's recorded answers, `live` runs the tool.
+
+```ts
+// src/eval.ts: the eval entry, the only file with fakes
+import { fake, serve } from "@ratel-ai/vercel-ai-sdk";
+import { createAgent } from "./agent.js"; // returns a ToolLoopAgent
+import { refundOrder } from "./tools.js";
+
+const agent = createAgent({ db: testDb });
+
+await serve(agent, {
+  fakes: [
+    fake(refundOrder, ({ order_id }) => ({ order_id, status: "refunded" })),
+    fake("search_docs", []), // a tool from an MCP server, by its name
+  ],
+});
+```
+
+- **`serve(agent, options)`** takes a `ToolLoopAgent` (AI SDK 6 and later) or a function.
+  - With a `ToolLoopAgent`, each run calls `agent.generate({ messages })`. When the agent has a `callOptionsSchema`, the run's params are its call options. The agent's `id` is its name in the catalog; `{ agent: "name" }` sets another one.
+  - With a function, each run calls it with `{ messages, params, runId }`. Return a `generateText` or `streamText` result, and the run gets its text and token usage; any other value is the run's output as it is. The function's tools go through `withRatel`.
+  - The run's input is `{ messages }`, `{ message }` or a string. Options: `fakes`, `agent`, `port` (default `$PORT`, else 8080), `host`.
+- **`fake(tool, fn)`** answers a tool in mode `simulated`. `fn` gets the tool's input and returns its output, both typed from the tool's `inputSchema` and `execute`; a value in place of `fn` is the answer of every call. `fake("name", fn)` fakes a tool by its name. A simulated tool with no fake asks Ratel's simulator when the run comes from Ratel, and fails with `no_fake` elsewhere.
+- **`withRatel(agent)`** puts the agent's tools in its Ratel catalog in production, with no fakes. It takes a `ToolLoopAgent`, its settings, or a set of tools with `{ agent: "name" }`, and returns the same kind. The catalog goes out at the first call of one of its tools, and again when it changes. Outside a run, the tools run as before.
+
 ## Limitations
 
 - **Persist the response messages** (`await result.responseMessages` on `ai@7`; `(await result.response).messages` on `ai@5`/`ai@6`, which have no `responseMessages`). Recall fires only when the last message is the user's turn. If you drop the accumulated response messages between turns, turn *N+1* loses turn *N*'s tool calls and results — standard AI SDK message hygiene, load-bearing here.
@@ -262,4 +289,4 @@ pnpm --filter @ratel-ai/vercel-ai-sdk lint
 pnpm --filter @ratel-ai/vercel-ai-sdk test
 ```
 
-The suite covers the three codecs, both recall helpers (including id economy on the no-op paths), mock-model integration tests that drive real two-step `generateText` / `streamText` loops, a compile-only type-test locking the `ai` surface, and the `@ratel-ai/sdk/testkit` conformance battery (22 cases, 0 skipped). The dev `ai` is pinned to the exact release the adapter was last live-verified on; the CI matrix re-pins it per row (see [Compatibility](#compatibility)).
+The suite covers the three codecs, both recall helpers (including id economy on the no-op paths), mock-model integration tests that drive real two-step `generateText` / `streamText` loops, a compile-only type-test locking the `ai` surface, `serve` with a `ToolLoopAgent` and with a function in the three tool modes, a type-test of `fake`, and the `@ratel-ai/sdk/testkit` conformance battery (22 cases, 0 skipped). The dev `ai` is pinned to the exact release the adapter was last live-verified on; the CI matrix re-pins it per row (see [Compatibility](#compatibility)).

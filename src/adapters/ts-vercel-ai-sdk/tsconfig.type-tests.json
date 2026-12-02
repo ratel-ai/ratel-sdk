@@ -5,7 +5,8 @@
   },
   "include": [
     "src/aisdk.type-test.ts",
-    "src/telemetry-wiring.type-test.ts"
+    "src/telemetry-wiring.type-test.ts",
+    "src/serve.type-test.ts"
   ],
   "exclude": []
 }

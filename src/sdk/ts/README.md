@@ -1798,8 +1798,9 @@ built on this subpath. It is for adapter authors:
 
 - `agentRun(run, { fakes })` and `serveAgent(run, options)`: the run function of an agent for
   `serve()`. Each run gets the fakes, the standard input as messages (`{ messages }`, `{ message }`
-  or a string, else `invalid_input`), the params, the run id and the `traceparent`; telemetry is
-  flushed after the run.
+  or a string, else `invalid_input`), the params, the run id and the `traceparent`. The run runs
+  inside the run's trace context (read by the global OpenTelemetry propagator), and telemetry is
+  flushed after it. `recordUsage(usage)` adds the run's tokens to its response.
 - `ratelTools(tools, adapter, { agent, fakes })`: wraps a record or a list of a framework's tools,
   returned with the same shape and type. The adapter is the package's existing adapter object
   (`aiSdk()`), which carries `read`, `wrap` and `describe`. Each tool applies the mode of the run

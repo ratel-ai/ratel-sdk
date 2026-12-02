@@ -1,4 +1,4 @@
-import { trace } from "@opentelemetry/api";
+import { context, propagation, trace } from "@opentelemetry/api";
 import { logs } from "@opentelemetry/api-logs";
 import type { RunRequest } from "../serve/contract.js";
 import type { ToolFake } from "../serve/fakes.js";
@@ -36,8 +36,9 @@ export interface AgentRunOptions {
 
 /**
  * The run function of the core `serve()` for an agent, for adapter authors. For each run it
- * gives the run its fakes, turns the standard input into messages, calls `run` with them, and
- * flushes telemetry. The output is what `run` returns; tool calls go in the run response through
+ * gives the run its fakes, turns the standard input into messages, calls `run` with them inside the
+ * run's trace context (the `traceparent` that Ratel sends, read by the global OpenTelemetry
+ * propagator), and flushes telemetry. The output is what `run` returns; tool calls go in the run response through
  * the wrapped tools, and usage through `recordUsage()`.
  */
 export function agentRun(
@@ -49,8 +50,11 @@ export function agentRun(
     useRunFakes(fakes);
     const call: AgentCall = { messages: messagesOf(input), input, params, runId };
     if (traceparent) call.traceparent = traceparent;
+    const parent = traceparent
+      ? propagation.extract(context.active(), { traceparent })
+      : context.active();
     try {
-      return await run(call);
+      return await context.with(parent, () => run(call));
     } finally {
       await flushTelemetry();
     }

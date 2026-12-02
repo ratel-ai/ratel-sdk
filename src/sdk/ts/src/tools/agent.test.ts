@@ -1,3 +1,5 @@
+import { context, propagation, trace } from "@opentelemetry/api";
+import { AsyncHooksContextManager } from "@opentelemetry/context-async-hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type RunRequest, recordUsage, type ServeHandle, tool } from "../serve/index.js";
 
@@ -79,6 +81,34 @@ describe("serveAgent", () => {
       runId: "run_1",
       traceparent,
     });
+  });
+
+  it("runs the agent inside the run's trace context", async () => {
+    context.setGlobalContextManager(new AsyncHooksContextManager().enable());
+    propagation.setGlobalPropagator({
+      fields: () => ["traceparent"],
+      inject() {},
+      extract(ctx, carrier, getter) {
+        const [, traceId = "", spanId = ""] = String(getter.get(carrier, "traceparent")).split("-");
+        return trace.setSpanContext(ctx, { traceId, spanId, traceFlags: 1, isRemote: true });
+      },
+    });
+    try {
+      const handle = await serveAgent(
+        async () => {
+          await Promise.resolve();
+          return trace.getSpanContext(context.active())?.traceId ?? null;
+        },
+        { port: 0, host: "127.0.0.1" },
+      );
+      handles.push(handle);
+      const traceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+      const { body } = await post(handle, { input: "Hi", traceparent });
+      expect(body.output).toBe("0af7651916cd43dd8448eb211c80319c");
+    } finally {
+      propagation.disable();
+      context.disable();
+    }
   });
 
   it("answers an input it cannot read with invalid_input", async () => {
