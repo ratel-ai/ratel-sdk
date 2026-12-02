@@ -11,6 +11,8 @@
 // Evals (protocol/evals/v1): cases.json is a JSON array of {name, input, expect: {contains}}: the
 // cases of one eval, "cases". A trial is one run of the image: it passes when the run ends and its
 // output has `contains`. A matrix runs the cases once for each combination of its values.
+//
+// GET /api/v1/evals/setup-guide answers fixtures/evals-setup-guide.md, for `ratel guide evals`.
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -148,6 +150,10 @@ const server = createServer(async (req, res) => {
       if (!isEval(decodeURIComponent(m[1]))) return send(404, { error: "not_found", message: "No such eval." });
       const [status, started] = start(await json(req), origin);
       return send(status, status === 201 ? { v: 1, ...started } : started);
+    }
+    if (req.method === "GET" && path === "/api/v1/evals/setup-guide") {
+      res.writeHead(200, { "content-type": "text/markdown; charset=utf-8" });
+      return res.end(readFileSync(join(HERE, "fixtures", "evals-setup-guide.md"), "utf8"));
     }
     if (req.method === "GET" && path === "/api/v1/evals") {
       return send(200, { v: 1, evals: [{ ...EVAL, cases: CASES.length, scorers: 1, baselineScore: null, newestScore: null, series: [] }] });
