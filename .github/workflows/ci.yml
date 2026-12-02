@@ -431,12 +431,15 @@ jobs:
     defaults:
       run:
         working-directory: src/adapters/${{ matrix.package }}
+    env:
+      # uv builds the local SDK through maturin's PEP 517 backend: a debug build, as the
+      # python job's `maturin develop`, instead of the release profile (LTO).
+      MATURIN_PEP517_ARGS: --profile dev
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # The SDK's native crate is a member of the root Cargo workspace: it builds in ./target.
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src/sdk/python/native
       - uses: astral-sh/setup-uv@v5
       - name: Install the local SDK, the adapter and its dev group
         run: uv sync --python 3.11
