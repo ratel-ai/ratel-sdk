@@ -9,6 +9,7 @@ Directories are language-prefixed (`ts-*`, `py-*`) since a framework gets one ad
 - `ts-vercel-ai-sdk/` — [`@ratel-ai/vercel-ai-sdk`](ts-vercel-ai-sdk/README.md): the [Vercel AI SDK](https://sdk.vercel.ai) (`ai@^5 || ^6 || ^7`) adapter, plus `RatelOtelIntegration` on a separate `./otel` entrypoint (`ai@7` telemetry).
 - `ts-mastra/` — [`@ratel-ai/mastra`](ts-mastra/README.md): the [Mastra](https://mastra.ai) (`@mastra/core`) adapter, plus experimental retrieval-experiment joins on its separate `./observability` entrypoint.
 - `py-pydantic-ai/` — [`ratel-ai-pydantic-ai`](py-pydantic-ai/README.md): the [Pydantic AI](https://ai.pydantic.dev) adapter. It exports `serve(agent)`, which serves a Pydantic AI agent as a Ratel sandbox, `with_ratel(agent)`, the agent with its tools in its Ratel catalog, and `fake(tool, fn)`, a typed fake for mode `simulated`.
+- `py-openai-agents/` — [`ratel-ai-openai-agents`](py-openai-agents/README.md): the [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) adapter for Python. `serve(agent, fakes=[...])` serves an agent on the run contract, `with_ratel(agent)` is a clone of the agent with its function tools and MCP tools in its Ratel catalog, and `fake(tool, fn)` fakes one tool for mode `simulated`. Hosted tools stay as they are.
 
 ## Build & test
 
