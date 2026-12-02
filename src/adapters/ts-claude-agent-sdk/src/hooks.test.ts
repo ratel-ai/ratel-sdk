@@ -3,7 +3,8 @@ import type { RunRequest } from "@ratel-ai/sdk/serve";
 import { ratelTools } from "@ratel-ai/sdk/tools";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { claudeAgentSdk, type Hooks, INTERNAL_TOOLS, ratelHooks } from "./index.js";
+import { claudeAgentSdk } from "./adapter.js";
+import { type Hooks, INTERNAL_TOOLS, ratelHooks } from "./index.js";
 import { closeAll, runOnce } from "./test-support/run.js";
 
 afterEach(closeAll);

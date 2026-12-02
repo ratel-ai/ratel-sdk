@@ -1,6 +1,10 @@
-import type { SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  AnyZodRawShape,
+  InferShape,
+  SdkMcpToolDefinition,
+} from "@anthropic-ai/claude-agent-sdk";
 import { ToolCallError } from "@ratel-ai/sdk/serve";
-import type { ToolsAdapter } from "@ratel-ai/sdk/tools";
+import type { ToolsAdapter, ToolTyping } from "@ratel-ai/sdk/tools";
 import { z } from "zod";
 
 /** The answer of an MCP tool: `CallToolResult` of `@modelcontextprotocol/sdk`. */
@@ -12,6 +16,17 @@ export type AnySdkMcpTool = Omit<SdkMcpToolDefinition, "handler"> & {
   handler: (args: any, extra: unknown) => Promise<CallToolResult>;
 };
 type AnyTool = AnySdkMcpTool;
+
+/**
+ * The types of Claude Agent SDK tools, for typed fakes: the input of a tool is the input of its
+ * zod shape, and its output a `CallToolResult`.
+ */
+export interface ClaudeAgentSdkTyping extends ToolTyping {
+  readonly input: this["tool"] extends SdkMcpToolDefinition<infer S extends AnyZodRawShape>
+    ? InferShape<S>
+    : unknown;
+  readonly output: CallToolResult;
+}
 
 // The names of the tools that the adapter read in this process. The PreToolUse hook of
 // `ratelHooks()` leaves their calls to their own handlers.
@@ -27,7 +42,7 @@ export function forgetHookedTools(): void {
   hookedNames.clear();
 }
 
-const adapter: ToolsAdapter<AnyTool> = {
+const adapter: ToolsAdapter<AnyTool, ClaudeAgentSdkTyping> = {
   read: (tool) => {
     if (typeof tool?.handler !== "function" || typeof tool.name !== "string") return undefined;
     hookedNames.add(tool.name);
@@ -55,37 +70,30 @@ const adapter: ToolsAdapter<AnyTool> = {
     },
   }),
   describe: (tool, description) => ({ ...tool, description }),
-  execute: (tool, input) => tool.handler(input ?? {}, {}),
 };
 
 /**
- * The Claude Agent SDK adapter of the tools hook: the second argument of `ratelTools()` of
- * `@ratel-ai/sdk/tools`. Give the hook the tools of an in-process MCP server as they are (each
- * made with `tool()` of `@anthropic-ai/claude-agent-sdk`) and pass what it returns to
- * `createSdkMcpServer()`:
- *
- * ```ts
- * const tools = ratelTools([lookupOrder, refundOrder], claudeAgentSdk(), { fakes });
- * const shop = createSdkMcpServer({ name: "shop", tools });
- * ```
- *
- * The hook declares each tool to Ratel (its name, description and the JSON schema of its input),
- * applies the mode of each sandbox run to its calls, and sets the description a run asks for.
- * A call that the run refuses (`no_fake`, `no_fixture`) answers the model with an error result.
- * A fake can answer with a `CallToolResult` (`{ content: [...] }`), a string, or any value: a value
- * that is not a `CallToolResult` goes to the model as text (JSON for an object).
+ * The mapping of Claude Agent SDK tools onto the tools hook, for `ratelTools()` of
+ * `@ratel-ai/sdk/tools`: `serve()` and `withRatel()` give it the tools of each in-process MCP
+ * server. Each hooked tool applies the mode of each sandbox run to its calls and takes the
+ * description a run sets. A call that the run refuses (`no_fake`, `no_fixture`) answers the model
+ * with an error result. A fake answers with a `CallToolResult` (`{ content: [...] }`); any other
+ * value goes to the model as text (JSON for an object).
  *
  * The name of a tool is the name it was made with (`refund_order`), not the name the model sees
  * through the server (`mcp__shop__refund_order`).
  */
-export function claudeAgentSdk(): ToolsAdapter<AnySdkMcpTool> {
+export function claudeAgentSdk(): ToolsAdapter<AnySdkMcpTool, ClaudeAgentSdkTyping> {
   return adapter;
 }
 
-function jsonSchemaOf(shape: unknown): unknown {
-  if (!shape || typeof shape !== "object") return undefined;
+// The JSON schema of a tool's input: a zod raw shape (a tool made with `tool()`) or a zod object
+// (a tool that an MCP server registered).
+function jsonSchemaOf(schema: unknown): unknown {
+  if (!schema || typeof schema !== "object") return undefined;
   try {
-    return z.toJSONSchema(z.object(shape as z.ZodRawShape), { unrepresentable: "any" });
+    const zod = "_zod" in schema ? (schema as z.ZodType) : z.object(schema as z.ZodRawShape);
+    return z.toJSONSchema(zod, { unrepresentable: "any" });
   } catch {
     return undefined;
   }

@@ -5,15 +5,18 @@ Ratel for agents built on the [Claude Agent SDK](https://code.claude.com/docs/en
 sets the mode of each tool (`simulated`, `recorded` or `live`), and the agent's tools answer in
 that mode.
 
-- `tool()` is the Claude Agent SDK's `tool()` plus a typed `fake`, for the tools of an
-  in-process MCP server (`createSdkMcpServer`).
-- `claudeAgentSdk()` is the adapter for `ratelTools()` of `@ratel-ai/sdk/tools`, for in-process
-  tools that you did not make with this `tool()`.
-- `ratelHooks()` gives `query()` the hooks for the tools that Claude Code runs itself: the
-  built-in tools (`Bash`, `Read`, `WebFetch`...) and the tools of external MCP servers. These
-  cannot be faked: in a run they go ahead in mode `live` and are denied in any other mode.
+- `serve(options, { agent, fakes })` serves the agent on Ratel's run contract. Each run calls
+  `query({ prompt, options })` with the run's input.
+- `withRatel(options, { agent })` gives the agent's options the same tools and hooks for
+  production. The tools go in the agent's Ratel catalog.
+- `fake(tool, fn)` answers a tool of an in-process MCP server in mode `simulated`, typed from the
+  tool.
+- `ratelHooks()` and `INTERNAL_TOOLS` cover the tools that Claude Code runs itself: the built-in
+  tools (`Bash`, `Read`, `WebFetch`...) and the tools of external MCP servers. These cannot be
+  faked: in a run they go ahead in mode `live` and are denied in any other mode. `serve` and
+  `withRatel` add these hooks for you.
 
-Outside a sandbox run, nothing changes: the agent runs as before, in production too.
+Outside a sandbox run, nothing changes: the agent runs as before.
 
 ## Install
 
@@ -23,88 +26,115 @@ npm install @ratel-ai/claude-agent-sdk @ratel-ai/sdk @anthropic-ai/claude-agent-
 
 ## Use
 
-Swap one import, and give each tool a `fake`:
+The agent is its `query()` options. Its own tools are on an in-process MCP server:
 
 ```ts
-import { createSdkMcpServer, query } from "@anthropic-ai/claude-agent-sdk";
-import { ratelHooks, tool } from "@ratel-ai/claude-agent-sdk"; // was: tool from "@anthropic-ai/claude-agent-sdk"
-import { serve } from "@ratel-ai/sdk/serve";
+// shop-agent.ts
+import { createSdkMcpServer, type Options, query, tool } from "@anthropic-ai/claude-agent-sdk";
+import { withRatel } from "@ratel-ai/claude-agent-sdk";
 import { z } from "zod";
 
-const refundOrder = tool(
+export const refundOrder = tool(
   "refund_order",
   "Refund a paid order in full.",
   { order_id: z.string() },
   async ({ order_id }) => ({ content: [{ type: "text", text: await refund(order_id) }] }),
-  { fake: ({ order_id }) => ({ content: [{ type: "text", text: `refunded ${order_id}` }] }) },
 );
 
-async function answer(question: string) {
-  const shop = createSdkMcpServer({ name: "shop", tools: [refundOrder] });
-  let reply = "";
-  for await (const message of query({
-    prompt: question,
-    options: { mcpServers: { shop }, hooks: ratelHooks(), allowedTools: ["mcp__shop__refund_order"] },
-  })) {
-    if (message.type === "result" && message.subtype === "success") reply = message.result;
-  }
-  return reply;
-}
+export const options: Options = {
+  mcpServers: { shop: createSdkMcpServer({ name: "shop", tools: [refundOrder] }) },
+  allowedTools: ["mcp__shop__refund_order"],
+};
 
-await serve(async ({ input }) => ({ reply: await answer(String(input.message)) }));
+// In production:
+const production = withRatel(options, { agent: "shop-support" });
+for await (const message of query({ prompt, options: production })) {
+  // ...
+}
 ```
 
-Build the server inside the function that `serve()` runs, as above: `createSdkMcpServer()` copies
-each tool's description, and a run's description reaches the model only through a server built in
-that run.
+The eval entry serves the same options, with a fake for each tool:
 
-A full example is in [`example/shop-agent.ts`](example/shop-agent.ts).
+```ts
+// sandbox.ts
+import { fake, serve } from "@ratel-ai/claude-agent-sdk";
+import { options, refundOrder } from "./shop-agent.js";
 
-## `tool(name, description, inputSchema, handler, extras?)`
+await serve(options, {
+  agent: "shop-support",
+  fakes: [
+    fake(refundOrder, ({ order_id }) => ({
+      content: [{ type: "text", text: `refunded ${order_id}` }],
+    })),
+  ],
+});
+```
 
-The arguments and the result are those of the Claude Agent SDK's `tool()`. `extras` takes the
-SDK's own options (`annotations`, `searchHint`, `alwaysLoad`) and one more, `fake`:
+A full example is in [`example/shop-agent.ts`](example/shop-agent.ts) and
+[`example/sandbox.ts`](example/sandbox.ts).
 
-- a function of the tool's input that returns a `CallToolResult`, or a promise of one;
-- or a `CallToolResult` itself;
-- or `simulate()` of `@ratel-ai/sdk/serve`, which asks Ratel's simulator.
+## `serve(options, serveOptions?)`
 
-The input and the answer of `fake` follow the tool: a fake of the wrong shape does not compile.
+It serves `POST /ratel/run` (see `serve` of `@ratel-ai/sdk/serve`). For each run it:
 
-The tool:
+1. Turns the input into the prompt of `query()`. The input is `{ message }`, a string, or
+   `{ messages: [{ role, content }] }`. User messages make the prompt. System messages are added
+   to `options.systemPrompt`. An input with assistant or tool messages fails with the code
+   `invalid_input`.
+2. Wraps the tools of each in-process MCP server (`createSdkMcpServer()`) for this run. The
+   agent's own servers do not change.
+3. Adds `ratelHooks()` to `options.hooks`. Your own hooks stay, after Ratel's.
+4. Calls `query()` and answers with the result: its text, or its `structured_output` when
+   `options.outputFormat` is set. The usage and the cost go in the run response. A result with an
+   error (`error_max_turns`...) fails the run.
 
-1. **Declares** its definition to Ratel: the name, the description and the JSON schema of its
-   input. They go out as `ratel.catalog.definition` log events when telemetry is set up, and in
-   the `declaredTools` of each run response.
-2. **Applies the mode** of the run to each call:
-   - `simulated` answers from `fake`. With no fake, the model gets an error `no_fake` and the
-     handler does not run.
-   - `recorded` answers from the fixture of the run with the same name and arguments. With no
-     fixture, the model gets an error `no_fixture`.
-   - `live` runs the handler.
-3. **Applies the description** that a run request sets for the tool (`tools.<name>.description`).
+`serveOptions`:
+
+| Option | What it does |
+| --- | --- |
+| `agent` | The agent's name in its Ratel catalog. |
+| `fakes` | Fakes from `fake()`, for the tools in mode `simulated`. |
+| `port`, `host`, `secrets`, `maxBodyBytes` | As in `serve` of `@ratel-ai/sdk/serve`. |
+
+### The tools of in-process MCP servers
+
+Each tool of an in-process server answers in the mode of the run:
+
+- `simulated` answers from its fake. With no fake, the model gets an error `no_fake` and the
+  handler does not run. In a Ratel sandbox (`RATEL_BASE_URL` set), Ratel's simulator answers
+  instead.
+- `recorded` answers from the fixture of the run with the same name and arguments. With no
+  fixture, the model gets an error `no_fixture`.
+- `live` runs the handler.
+
+A run that sets a description for a tool (`tools.<name>.description`) gives the model that
+description for that run. Each run response lists the tools in `declaredTools`.
 
 The name of a tool is the name it was made with (`refund_order`): use it in `ratel.yaml`, the run
 request and the fixtures. The model sees it as `mcp__shop__refund_order`.
 
-## Tools you did not make: `ratelTools(tools, claudeAgentSdk(), { fakes })`
+## `fake(tool, fn)`
 
-For in-process tools that come from somewhere else (a package, a generator), pass them as they are
-to `ratelTools()` of `@ratel-ai/sdk/tools` with this adapter. You get the same tools back, with
-the same behaviour as `tool()`; `fakes` is keyed by tool name.
+- `fake(tool, fn)`: `tool` is a tool made with `tool()` of `@anthropic-ai/claude-agent-sdk`. `fn`
+  gets the tool's input and the call (`{ name }`), and returns a `CallToolResult` or a promise of
+  one. A `CallToolResult` in place of `fn` is the answer of every call. The input and the answer
+  follow the tool: a fake of the wrong shape does not compile.
+- `fake("name", fn)`: by the tool's name, untyped.
 
-```ts
-import { ratelTools } from "@ratel-ai/sdk/tools";
-import { claudeAgentSdk } from "@ratel-ai/claude-agent-sdk";
+`simulate()` of `@ratel-ai/sdk/serve`, which asks Ratel's simulator, also fits as `fn`. A fake
+that answers with a value that is not a `CallToolResult` goes to the model as text (JSON for an
+object).
 
-const tools = ratelTools(shopTools, claudeAgentSdk(), {
-  fakes: { refund_order: { content: [{ type: "text", text: "refunded" }] } },
-});
-const shop = createSdkMcpServer({ name: "shop", tools });
-```
+## `withRatel(options, { agent })`
 
-A fake given here can also answer with any value that is not a `CallToolResult`: it goes to the
-model as text (JSON for an object).
+It returns a copy of the options, for `query()` in production:
+
+- the tools of each in-process MCP server go in the agent's Ratel catalog at their first call,
+  and again when the catalog changes;
+- `ratelHooks()` joins `options.hooks`.
+
+Outside a sandbox run, every tool runs as before. `serve()` also takes these options: it starts
+again from the options that `withRatel` got, so each call is recorded once.
 
 ## Built-in and external tools: `ratelHooks(hooks?, options?)`
 
@@ -127,22 +157,23 @@ The name of such a tool is the name the model sees: `Bash`, `Read`, `mcp__github
 
 The hook leaves alone:
 
-- the tools made with `tool()` or hooked with `ratelTools(tools, claudeAgentSdk())`, which answer
-  their own modes;
+- the tools of the in-process MCP servers that `serve` and `withRatel` wrap, which answer their
+  own modes;
 - the tools of `INTERNAL_TOOLS`, which act only inside the agent (`Agent`, `Task`, `TodoWrite`,
   `ToolSearch`, `EnterPlanMode`, `ExitPlanMode`, `Skill` and the task list tools). They always go
   ahead and are not in the run response. `options.internal` replaces this list.
 
-Your own hooks go in the first argument and are kept, after Ratel's:
-`hooks: ratelHooks({ PreToolUse: [{ matcher: "Bash", hooks: [myCheck] }] })`.
+`serve` and `withRatel` add these hooks. Use `ratelHooks()` yourself only when you call `query()`
+without them: `hooks: ratelHooks({ PreToolUse: [{ matcher: "Bash", hooks: [myCheck] }] })` keeps
+your own hooks, after Ratel's.
 
 Outside a run, the hooks do nothing.
 
 ## Tests
 
-The tests call the tool handlers and the hooks directly inside a real `serve()` run: they need no
-API key. One test runs a real `query()` of the example through Claude Code. It runs only when
-`ANTHROPIC_API_KEY` is set:
+The tests run `serve()` with a scripted `query()`: it calls the tools through a real MCP client
+and fires the hooks, as Claude Code does. They need no API key. One test runs a real `query()` of
+the example through Claude Code. It runs only when `ANTHROPIC_API_KEY` is set:
 
 ```bash
 pnpm --filter @ratel-ai/claude-agent-sdk test

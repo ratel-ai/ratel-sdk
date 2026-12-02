@@ -8,7 +8,7 @@ Directories are language-prefixed (`ts-*`, `py-*`) since a framework gets one ad
 
 - `ts-vercel-ai-sdk/` — [`@ratel-ai/vercel-ai-sdk`](ts-vercel-ai-sdk/README.md): the [Vercel AI SDK](https://sdk.vercel.ai) (`ai@^5 || ^6 || ^7`) adapter, plus `RatelOtelIntegration` on a separate `./otel` entrypoint (`ai@7` telemetry).
 - `ts-mastra/` — [`@ratel-ai/mastra`](ts-mastra/README.md): the [Mastra](https://mastra.ai) (`@mastra/core`) adapter, plus experimental retrieval-experiment joins on its separate `./observability` entrypoint.
-- `ts-claude-agent-sdk/` — [`@ratel-ai/claude-agent-sdk`](ts-claude-agent-sdk/README.md): the tools hook for the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk). `tool()` is the Claude Agent SDK's `tool()` plus a typed `fake`, `claudeAgentSdk()` is the adapter of `ratelTools()` (`@ratel-ai/sdk/tools`) for in-process tools made elsewhere, and `ratelHooks()` lets built-in and external tools run only in mode `live`.
+- `ts-claude-agent-sdk/` — [`@ratel-ai/claude-agent-sdk`](ts-claude-agent-sdk/README.md): Ratel for the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk). `serve(options, { agent, fakes })` serves the agent's `query()` options on the run contract, `withRatel(options, { agent })` adds its catalog for production, `fake(tool, fn)` fakes an in-process MCP tool (typed from its zod shape), and `ratelHooks()` lets built-in and external tools run only in mode `live`.
 
 ## Build & test
 
