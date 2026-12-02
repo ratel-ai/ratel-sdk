@@ -12,7 +12,6 @@ import {
   type RunResponse,
   validateRunRequest,
 } from "./contract.js";
-import { declaredTools } from "./declared.js";
 import { createRedactor, type Redactor } from "./redact.js";
 import { runInScope } from "./scope.js";
 
@@ -155,7 +154,9 @@ async function handle(
       output: output === undefined ? null : output,
       toolCalls: scope.toolCalls,
     };
-    const declared = declaredTools();
+    const declared = [...scope.declared.values()].sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
     if (declared.length > 0) response.declaredTools = declared;
     if (scope.usage) response.usage = scope.usage;
     send(res, 200, redactor, response);

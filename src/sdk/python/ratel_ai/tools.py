@@ -1,45 +1,42 @@
-"""The tools hook: the core that each adapter's tool constructor and `ratel_tools()` build on.
+"""The core of `serve(agent, fakes=...)`, `with_ratel(agent)` and `fake(tool, fn)`.
 
-A tool the agent defines is hooked by its adapter's constructor, with a typed `fake`
-(Pydantic AI: `Tool(refund_order, fake=...)` of `ratel_ai_pydantic_ai`). A plain function goes
-through `hook_tool`:
+Each framework package builds its three exports on it (ADR 0018 of ratel-ai/ratel). For adapter
+authors:
 
-```python
-from ratel_ai.tools import hook_tool
-
-refund = hook_tool(refund_order, fake=lambda order_id: {"order_id": order_id, "status": "refunded"})
-```
-
-Tools the agent does not construct (an MCP server's, a toolkit's) go through `ratel_tools`, with
-the framework's adapter:
+- `agent_run` / `serve_agent`: the run function of an agent: the run's fakes, the standard input
+  as messages, the flush of telemetry;
+- `ratel_tools`: wrap the tools where the agent's tools come together, with the run's modes and
+  description overrides, in the agent's catalog;
+- `send_agent_catalog`: the catalog of one agent, sent at the first run and again when it
+  changes, never at import;
+- `fake`: the fake of one tool for the eval entry, typed from a plain function.
 
 ```python
-tools = ratel_tools(await server.list_tools(), adapter, fakes={"create_issue": {"id": 1}})
+from ratel_ai.tools import fake
+
+fakes = [fake(refund_order, lambda order_id: {"order_id": order_id, "status": "refunded"})]
 ```
 
-Each hooked tool:
+Each wrapped tool:
 
-1. applies the mode of the run (see `ratel_ai.serve.tool`): `simulated` answers from the fake,
+1. applies the mode of the run (see `ratel_ai.serve.tool`): `simulated` answers from its fake,
    `recorded` from the fixtures of the run, `live` runs the tool. Outside a run, the tool runs as
    before;
-2. inside a run whose request sets a description for the tool, takes that description, the one
-   the model sees;
-3. goes into the registry of declared tools, listed in the `declaredTools` of each run response
-   of `ratel_ai.serve.serve`. Hooking does no I/O: the definitions go out as
-   `ratel.catalog.definition` log events, once each per process, when `flush_tool_definitions`
-   runs. Each hooked call runs it.
+2. inside a run whose request sets a description for the tool, takes that description;
+3. is in the agent's catalog, and inside a run, in the run response's `declaredTools`.
 
 Plain functions need no adapter: the name is the key of a mapping or the function's `__name__`,
 the description its docstring, the input schema comes from its signature. Context functions that
-the code calls on its own (not the model) use `ratel_ai.serve.tool`: they get the modes and are
-not declared.
+the code calls on its own (not the model) use `ratel_ai.serve.tool`; their fakes are by name.
 """
 
 from __future__ import annotations
 
 import functools
+import hashlib
 import inspect
-import threading
+import json
+import os
 import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -57,11 +54,20 @@ from typing import (
 )
 
 from ratel_ai.serve import (
+    RunArgs,
+    RunFn,
     ToolCallError,
-    _keep_declared_tool,
+    ToolFake,
+    _FakeTable,
+    _run_fake,
+    _scope,
     _Simulated,
     _tool_setting,
+    declare_run_tools,
+    serve,
+    simulate,
     tool,
+    use_run_fakes,
 )
 
 if TYPE_CHECKING:
@@ -70,12 +76,18 @@ if TYPE_CHECKING:
     P = ParamSpec("P")
 
 __all__ = [
+    "AgentCall",
     "FunctionTools",
     "ToolFacts",
+    "ToolFake",
     "ToolsAdapter",
-    "flush_tool_definitions",
-    "hook_tool",
+    "agent_run",
+    "fake",
+    "flush_telemetry",
+    "messages_of",
     "ratel_tools",
+    "send_agent_catalog",
+    "serve_agent",
 ]
 
 T = TypeVar("T")
@@ -85,9 +97,8 @@ R = TypeVar("R")
 #: function with the same signature that applies the mode of each run.
 Modes = Callable[[Callable[..., Any]], Callable[..., Any]]
 
-# The attribute that names a hooked tool: a tool hooked twice keeps its one wrapper.
+# The attribute that names a wrapped tool: a tool wrapped twice keeps its one wrapper.
 _HOOKED = "__ratel_hooked__"
-_MISSING: Any = object()
 
 
 @dataclass(frozen=True)
@@ -164,99 +175,112 @@ class FunctionTools(Generic[T]):
 _FUNCTIONS: FunctionTools[Any] = FunctionTools()
 
 
-@overload
-def hook_tool(
-    tool: Callable[P, Awaitable[R]],
-    adapter: None = None,
-    *,
-    fake: Callable[P, Awaitable[R]] | Callable[P, R] | R = ...,
-    name: str | None = None,
-) -> Callable[P, Awaitable[R]]: ...
+# --- fake(tool, fn) -----------------------------------------------------------------------------
 
 
 @overload
-def hook_tool(
-    tool: Callable[P, R],
-    adapter: None = None,
-    *,
-    fake: Callable[P, R] | R = ...,
-    name: str | None = None,
-) -> Callable[P, R]: ...
+def fake(
+    tool: Callable[P, Awaitable[R]], fn: Callable[P, Awaitable[R]] | Callable[P, R] | R
+) -> ToolFake: ...
 
 
 @overload
-def hook_tool(
-    tool: T, adapter: ToolsAdapter[T], *, fake: Any = ..., name: str | None = None
-) -> T: ...
+def fake(tool: Callable[P, R], fn: Callable[P, R] | R) -> ToolFake: ...
 
 
-def hook_tool(
-    tool: Any, adapter: Any = None, *, fake: Any = _MISSING, name: str | None = None
-) -> Any:
-    """Hook one tool: an adapter's tool constructor calls it, and so can an agent.
+@overload
+def fake(tool: str, fn: Any) -> ToolFake: ...
 
-    The hooked tool keeps the tool's signature. With a plain function, the fake is typed from it:
-    a function of the same arguments that returns the same result (or, for an async tool, an
-    awaitable of it), or a fixed result.
 
-    Args:
-        tool: The tool: a plain function, or a framework's tool with its `adapter`.
-        adapter: How to read and wrap the tools of a framework. Default: plain functions.
-        fake: The fake of the tool in mode `simulated`. With none, a simulated call fails with the
-            code `no_fake`, and the tool never runs.
-        name: The name of the tool. Default: what the adapter reads.
+def fake(tool: Any, fn: Any) -> ToolFake:
+    """The fake of one tool, for the eval entry: `serve(agent, fakes=[fake(refund_order, fn)])`.
+
+    `tool` is the tool's function, or the name of a tool that the code does not hold (an MCP
+    server's, a context function's). With a function, mypy checks `fn` against it: a function of
+    the same arguments that returns the same result (an awaitable of it for an async tool), or a
+    fixed result. A framework package whose tools are objects makes its own typed `fake` over
+    `ToolFake(tool, fn)`.
     """
-    options = {} if fake is _MISSING else {"fake": fake}
-    return _hook_one(tool, cast("ToolsAdapter[Any]", adapter or _FUNCTIONS), name, options)
+    if tool is None or not (isinstance(tool, str) or callable(tool)):
+        raise TypeError("ratel: fake() takes a tool's function or a tool's name")
+    return ToolFake(tool=tool, fake=fn)
+
+
+# --- ratel_tools --------------------------------------------------------------------------------
 
 
 def ratel_tools(
     tools: Mapping[str, T] | Sequence[T],
     adapter: ToolsAdapter[T] | None = None,
     *,
-    fakes: Mapping[str, Any] | None = None,
+    agent: str | None = None,
+    fakes: Sequence[ToolFake] = (),
 ) -> Any:
-    """Hook a set of tools that the agent did not construct, with the framework's adapter.
+    """Wrap the tools where an agent's tools come together, for adapter authors.
 
-    Each tool goes through `hook_tool`. Returns the tools in the shape it got: a mapping stays a
-    mapping (a dict), a sequence a list. A tool the adapter does not read comes back as it is.
+    Returns the tools in the shape it got: a mapping stays a mapping (a dict), a sequence a list.
+    A tool the adapter does not read comes back as it is.
 
     Args:
         tools: The tools, as a mapping by name or a sequence.
         adapter: How to read and wrap the tools of a framework. Default: plain functions.
-        fakes: The fake of each tool, by name, for mode `simulated`: a function called with the
-            arguments of the tool, or a fixed answer. A simulated tool with no fake fails with
-            the code `no_fake`, and it never runs.
+        agent: The agent whose tools these are. Its catalog goes out at the first call of one of
+            its tools, or at once inside a run, and again when it changes; never while wrapping
+            outside a run.
+        fakes: Fakes for mode `simulated`, from `fake`. They win over the run's fakes. Without
+            either, a simulated call asks Ratel's simulator in a Ratel sandbox, and fails with
+            `no_fake` elsewhere.
     """
     hook_adapter = cast("ToolsAdapter[Any]", adapter or _FUNCTIONS)
-    fake_of = dict(fakes or {})
+    given = _FakeTable(fakes)
+    definitions: list[dict[str, Any]] = []
+    out = [False]
+
+    # Outside a run, until the catalog is out; inside each run, again, so each run response
+    # lists the tools. The catalog's hash keeps the events to one per change.
+    def send_catalog() -> None:
+        in_run = _scope.get() is not None
+        if out[0] and not in_run:
+            return
+        if agent is None:
+            declare_run_tools(definitions)
+            out[0] = True
+        else:
+            out[0] = _send_catalog(agent, definitions) != "waiting" or out[0]
 
     def hook(original: Any, key: str | None) -> Any:
         facts = hook_adapter.read(original, key)
-        given = {"fake": fake_of[facts.name]} if facts and facts.name in fake_of else {}
-        return _hook_one(original, hook_adapter, key, given)
+        if facts is None:
+            return original
+        definitions.append(_definition(facts))
+        return _hook_one(original, facts, hook_adapter, given, send_catalog)
 
     if isinstance(tools, Mapping):
-        return {key: hook(value, key) for key, value in tools.items()}
-    return [hook(value, None) for value in tools]
+        result: Any = {key: hook(value, key) for key, value in tools.items()}
+    else:
+        result = [hook(value, None) for value in tools]
+    if _scope.get() is not None:
+        send_catalog()
+    return result
 
 
 def _hook_one(
-    original: Any, adapter: ToolsAdapter[Any], key: str | None, options: Mapping[str, Any]
+    original: Any,
+    facts: ToolFacts,
+    adapter: ToolsAdapter[Any],
+    given: _FakeTable,
+    send_catalog: Callable[[], None],
 ) -> Any:
-    facts = adapter.read(original, key)
-    if facts is None:
-        return original
     hooked = original
-    # A tool hooked before (a mapping hooked twice) keeps its one wrapper: a second one would
+    # A tool wrapped before (a mapping wrapped twice) keeps its one wrapper: a second one would
     # record each call twice.
     if getattr(original, _HOOKED, None) != facts.name:
-        fake = options.get("fake", _MISSING)
-        _keep(facts)
+
+        def find() -> tuple[Any] | None:
+            return given.find(facts.name, original) or _run_fake(facts.name, original)
 
         def modes(function: Callable[..., Any]) -> Callable[..., Any]:
-            given = None if fake is _MISSING else _fake(facts.name, function, fake)
-            return _flushing(tool(facts.name, function, fake=given))
+            return _with_modes(facts, function, find, send_catalog)
 
         hooked = adapter.wrap(original, modes)
     setting = _tool_setting(facts.name)
@@ -278,19 +302,33 @@ def _hook_one(
     return hooked
 
 
-def _flushing(function: Callable[..., Any]) -> Callable[..., Any]:
-    """The function, sending the pending definitions before each call."""
+def _with_modes(
+    facts: ToolFacts,
+    function: Callable[..., Any],
+    find: Callable[[], tuple[Any] | None],
+    send_catalog: Callable[[], None],
+) -> Callable[..., Any]:
+    """The function, applying the modes of each run with the fake found at each call."""
+
+    def handler() -> Callable[..., Any] | None:
+        found = find()
+        if found is not None:
+            return _fake(facts.name, function, found[0])
+        if os.environ.get("RATEL_BASE_URL", "").strip():
+            return simulate(description=facts.description, schema=facts.input_schema)
+        return None
+
     if inspect.iscoroutinefunction(function):
 
         async def call_async(*args: Any, **kwargs: Any) -> Any:
-            flush_tool_definitions()
-            return await function(*args, **kwargs)
+            send_catalog()
+            return await tool(facts.name, function, fake=handler())(*args, **kwargs)
 
         return functools.update_wrapper(call_async, function)
 
     def call_sync(*args: Any, **kwargs: Any) -> Any:
-        flush_tool_definitions()
-        return function(*args, **kwargs)
+        send_catalog()
+        return tool(facts.name, function, fake=handler())(*args, **kwargs)
 
     return functools.update_wrapper(call_sync, function)
 
@@ -318,59 +356,184 @@ def _fake(name: str, function: Callable[..., Any], fake: Any) -> Callable[..., A
     return lambda *args, **kwargs: fake
 
 
-# The registry's definitions that have not gone out yet, by name.
-_pending: dict[str, ToolFacts] = {}
-_pending_lock = threading.Lock()
-# The content hash of each definition that went out, by name: once per process.
-_emitted_hashes: dict[str, str] = {}
+# --- the catalog of an agent --------------------------------------------------------------------
+
+# The hash of the catalog that went out last, per agent: once per process and content.
+_sent_hashes: dict[str, str] = {}
 
 
-def _keep(facts: ToolFacts) -> None:
-    definition: dict[str, Any] = {"name": facts.name, "description": facts.description}
-    if facts.input_schema is not None:
-        definition["inputSchema"] = facts.input_schema
-    _keep_declared_tool(definition)
-    with _pending_lock:
-        _pending[facts.name] = facts
+def send_agent_catalog(agent: str, tools: Sequence[ToolFacts | Mapping[str, Any]]) -> bool:
+    """Send the catalog of one agent: every tool it has, with name, description and schema.
 
-
-def flush_tool_definitions() -> None:
-    """Send the definitions of the registry that have not gone out yet.
-
-    They go out as `ratel.catalog.definition` log events once telemetry is set up
-    (`ratel_ai.telemetry`); until then they wait. Each hooked call runs it.
+    Each adapter's `serve` calls it at each run, and its `with_ratel` at the agent's first call;
+    never at import. Inside a run, the tools go in the run response's `declaredTools`. The
+    definitions go out as `ratel.catalog.definition` log events, each with `gen_ai.agent.name`,
+    the first time and again when the catalog's hash changes; while telemetry is not set up, they
+    wait. Two agents in one process are two catalogs. Returns whether the events went out.
     """
+    return _send_catalog(agent, tools) == "sent"
+
+
+def _send_catalog(agent: str, tools: Sequence[ToolFacts | Mapping[str, Any]]) -> str:
+    if not isinstance(agent, str) or not agent:
+        raise TypeError("ratel: an agent catalog needs the agent's name")
+    definitions = sorted(
+        (_definition(item) for item in tools), key=lambda definition: definition["name"]
+    )
+    declare_run_tools(definitions)
+    digest = hashlib.sha256(
+        json.dumps(
+            {"agent": agent, "definitions": definitions}, sort_keys=True, default=str
+        ).encode()
+    ).hexdigest()
+    if _sent_hashes.get(agent) == digest:
+        return "unchanged"
     try:
         from ratel_ai import telemetry
     except ImportError:  # A slim image with `ratel_ai.serve` and this module alone.
-        return
-    if not telemetry._ENABLED:
-        return
-    with _pending_lock:
-        pending = list(_pending.values())
-        _pending.clear()
-    if pending:
-        telemetry.record_declared_tool_definitions(
-            [_Definition(facts) for facts in pending], _emitted_hashes
-        )
+        return "waiting"
+    if not telemetry.record_agent_catalog_definitions(
+        agent, [_Definition(definition) for definition in definitions]
+    ):
+        return "waiting"
+    _sent_hashes[agent] = digest
+    return "sent"
 
 
-def _clear_pending() -> None:
-    """For tests: forget the definitions that have not gone out."""
-    with _pending_lock:
-        _pending.clear()
+def _definition(item: ToolFacts | Mapping[str, Any]) -> dict[str, Any]:
+    if isinstance(item, ToolFacts):
+        name, description, schema = item.name, item.description, item.input_schema
+    else:
+        name = item["name"]
+        description = item.get("description") or ""
+        schema = item.get("inputSchema", item.get("input_schema"))
+    definition: dict[str, Any] = {"name": name, "description": description or ""}
+    if schema is not None:
+        definition["inputSchema"] = schema
+    return definition
 
 
 class _Definition:
     """A declared tool, in the shape the catalog definition events read."""
 
-    def __init__(self, facts: ToolFacts) -> None:
-        self.id = facts.name
-        self.name = facts.name
-        self.description = facts.description
+    def __init__(self, definition: Mapping[str, Any]) -> None:
+        self.id = definition["name"]
+        self.name = definition["name"]
+        self.description = definition["description"]
         self.tags: list[str] = []
-        self.input_schema = facts.input_schema
+        self.input_schema = definition.get("inputSchema")
         self.output_schema = None
+
+
+# --- the run function of an agent ---------------------------------------------------------------
+
+
+@dataclass
+class AgentCall:
+    """What an adapter's `serve` gets for each run: see `agent_run`."""
+
+    #: The run's input as messages (`{"role", "content"}`): `{messages}`, `{message}` or a string.
+    messages: list[dict[str, Any]]
+    #: The run's input as it came.
+    input: Any
+    #: The values of the parameters that `ratel.yaml` declares.
+    params: Mapping[str, Any]
+    #: The id of the run.
+    run_id: str
+    #: The W3C trace context of the run, when Ratel sends one: the framework's call carries it.
+    traceparent: str | None = None
+
+
+def agent_run(run: Callable[[AgentCall], Any], *, fakes: Sequence[ToolFake] = ()) -> RunFn:
+    """The run function of `ratel_ai.serve.serve` for an agent, for adapter authors.
+
+    For each run it gives the run its fakes, turns the standard input into messages, calls `run`
+    (sync or async) with them, and flushes telemetry. The output is what `run` returns; tool calls
+    go in the run response through the wrapped tools, and usage through `record_usage`.
+    """
+    entries = list(fakes)
+
+    def run_function(args: RunArgs) -> Any:
+        use_run_fakes(entries)
+        call = AgentCall(
+            messages=messages_of(args.input),
+            input=args.input,
+            params=args.params,
+            run_id=args.run_id,
+            traceparent=args.traceparent,
+        )
+        try:
+            result = run(call)
+        except BaseException:
+            flush_telemetry()
+            raise
+        if inspect.isawaitable(result):
+            return _flushed(result)
+        flush_telemetry()
+        return result
+
+    return run_function
+
+
+async def _flushed(result: Awaitable[Any]) -> Any:
+    try:
+        return await result
+    finally:
+        flush_telemetry()
+
+
+def serve_agent(
+    run: Callable[[AgentCall], Any], *, fakes: Sequence[ToolFake] = (), **options: Any
+) -> None:
+    """Serve an agent on the run contract: `ratel_ai.serve.serve` over `agent_run`."""
+    serve(agent_run(run, fakes=fakes), **options)
+
+
+_ROLES = frozenset({"system", "user", "assistant", "tool"})
+
+
+def messages_of(input: Any) -> list[dict[str, Any]]:
+    """The standard input of an agent as messages.
+
+    `{"messages": [{"role", "content"}]}`, `{"message": ...}` (one user message) or a string (one
+    user message). Anything else fails with the code `invalid_input`.
+    """
+    if isinstance(input, str):
+        return [{"role": "user", "content": input}]
+    if isinstance(input, Mapping):
+        messages = input.get("messages")
+        if isinstance(messages, list):
+            result = []
+            for index, item in enumerate(messages):
+                role = item.get("role") if isinstance(item, Mapping) else None
+                if role not in _ROLES or "content" not in item:
+                    raise ToolCallError(
+                        "invalid_input",
+                        f"The input's messages[{index}] needs a role "
+                        "(system, user, assistant, tool) and content.",
+                    )
+                result.append({"role": role, "content": item["content"]})
+            return result
+        if "message" in input:
+            return [{"role": "user", "content": input["message"]}]
+    raise ToolCallError(
+        "invalid_input", "The input must be {messages: [{role, content}]}, {message} or a string."
+    )
+
+
+def flush_telemetry() -> None:
+    """Flush the global OpenTelemetry providers, when they can: a run's spans and events go out."""
+    try:
+        from opentelemetry import _logs, trace
+    except ImportError:
+        return
+    for provider in (_logs.get_logger_provider(), trace.get_tracer_provider()):
+        flush = getattr(provider, "force_flush", None)
+        if callable(flush):
+            try:
+                flush()
+            except Exception:  # Telemetry never fails a run.
+                pass
 
 
 _JSON_TYPES: dict[Any, str] = {

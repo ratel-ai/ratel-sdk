@@ -282,6 +282,12 @@ definition overrides, it re-emits its unchanged definitions with
 | `ratel.catalog.searchable_description_overridden` | boolean | true when an explicit override supplied the effective text |
 | `ratel.catalog.use_definition_overrides` | boolean | optional; true when the emitting runtime opted into externally-sourced definition overrides |
 | `ratel.catalog.content_hash` | string | lowercase SHA-256 of the canonical complete definition |
+| `gen_ai.agent.name` | string | optional; the agent whose catalog this is, on the definitions that an agent's `serve` / `withRatel` sends (`@ratel-ai/sdk/tools`, `ratel_ai.tools`). Not part of the content hash |
+
+The catalog of an agent (`sendAgentCatalog` of `@ratel-ai/sdk/tools`, `send_agent_catalog` of
+`ratel_ai.tools`) uses the same event without the experimental gate and without a content mode: a
+tool definition is code, not conversation. It sends the agent's whole catalog when the catalog's
+hash changes, and each event carries `gen_ai.agent.name`.
 
 The hash input includes kind, identity, authored fields, tags, nullable schemas, effective
 searchable description, and the override flag. RFC 8785 JSON Canonicalization Scheme bytes are

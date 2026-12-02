@@ -144,28 +144,23 @@ describe("published vercel-ai-sdk dependency layout", () => {
     // consumer typechecks pass `--skipLibCheck`, which swallows the resulting
     // TS2307. So walk the root's real module graph.
     const rootPackages = packagesReachableFrom("index.ts");
-    expect([...rootPackages].sort()).toEqual([
-      "@ratel-ai/sdk",
-      "@ratel-ai/sdk/serve",
-      "@ratel-ai/sdk/tools",
-      "ai",
-    ]);
+    expect([...rootPackages].sort()).toEqual(["@ratel-ai/sdk", "@ratel-ai/sdk/tools", "ai"]);
 
     // ...and the integration's graph is the thing that legitimately reaches them.
     expect(packagesReachableFrom("otel.ts")).toContain("@ai-sdk/otel");
   });
 
   // The root imports `@ratel-ai/sdk` for types only: its runtime values come from the SDK's
-  // native-free subpaths, so `import { tool } from "@ratel-ai/vercel-ai-sdk"` never loads the
+  // native-free subpaths, so importing `@ratel-ai/vercel-ai-sdk` never loads the
   // native engine. A child process makes loading a native addon throw, then imports the build.
   const built = new URL("../dist/index.js", import.meta.url);
   it.skipIf(!existsSync(built))("loads no native code from its root", () => {
     const script = [
       "process.dlopen = () => { throw new Error('the root loaded native code'); };",
       `const m = await import(${JSON.stringify(built.href)});`,
-      "const t = m.tool({ description: 'd', execute: async () => 1, fake: 2 });",
-      "const hooked = m.aiSdk().read(t, 'refund');",
-      "console.log(typeof m.tool, hooked.name);",
+      "const t = { description: 'd', execute: async () => 1 };",
+      "const facts = m.aiSdk().read(t, 'refund');",
+      "console.log(typeof m.aiSdk, facts.name);",
     ].join("\n");
     const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),

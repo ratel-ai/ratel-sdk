@@ -1883,37 +1883,43 @@ second argument, `{ name }`: a fake that takes an optional second parameter of i
 `{"error": {"code", "message"}}`. `currentRun()` gives the run id and the W3C `traceparent`, and
 `recordUsage({inputTokens, outputTokens, costUsd})` adds model usage to the response.
 
-### The tools hook (`@ratel-ai/sdk/tools`)
+### The core of `serve(agent)` (`@ratel-ai/sdk/tools`)
 
-Each adapter re-exports its framework's tool constructor with one more prop, `fake`, typed from
-the tool's input and output. `ratelTools(tools, adapter, { fakes })` takes a record or a list of a
-framework's tools and returns them with the same shape and type. Use it for the tools the agent
-did not construct (an MCP server's, a toolkit's), and to name a record of tools built with the
-adapter's constructor. The adapter is the framework's existing adapter object (`aiSdk()` of
-`@ratel-ai/vercel-ai-sdk`), which carries the `ToolsAdapter` fields `read`, `wrap` and `describe`.
-`fakes` holds the fake of each tool by name, typed from the tool. `hookTool(tool, adapter,
-{ fake, name })` hooks one tool.
+Each framework package exports `serve(agent, { fakes })`, `withRatel(agent)` and `fake(tool, fn)`,
+built on this subpath. It is for adapter authors:
 
-Each hooked tool applies the mode of the run like `tool()`, and takes the description that the
-run request gives it (`tools.<name>.description`). It goes into the registry of declared tools,
-listed in `declaredTools` of each run response. Hooking does no I/O: the definitions go out as
-`ratel.catalog.definition` log events, once each per process, when `flushToolDefinitions()` runs;
-each hooked call runs it. The subpath never loads the native engine.
+- `agentRun(run, { fakes })` and `serveAgent(run, options)`: the run function of an agent for
+  `serve()`. Each run gets the fakes, the standard input as messages (`{ messages }`, `{ message }`
+  or a string, else `invalid_input`), the params, the run id and the `traceparent`; telemetry is
+  flushed after the run.
+- `ratelTools(tools, adapter, { agent, fakes })`: wraps a record or a list of a framework's tools,
+  returned with the same shape and type. The adapter is the package's existing adapter object
+  (`aiSdk()`), which carries `read`, `wrap` and `describe`. Each tool applies the mode of the run
+  like `tool()`, takes the description that the run request gives it
+  (`tools.<name>.description`), and is in the agent's catalog.
+- `sendAgentCatalog(agent, tools)`: the agent's catalog. Inside a run, the tools go in
+  `declaredTools` of the run response. The definitions go out as `ratel.catalog.definition` log
+  events with `gen_ai.agent.name`, at the first run (or the first call of a wrapped tool) and again
+  when the catalog changes, never at import.
+- `fakeFor<Typing>()`: the package's `fake(tool, fn)`, typed from its tools through a
+  `ToolTyping`. `fake("name", fn)` is untyped, for MCP tools and context functions.
+
+A simulated tool answers from its fake: the `fakes` of `ratelTools`, else the run's (the eval
+entry gives them, `useRunFakes()`), by the tool object or by its name. Without one, it asks Ratel's
+simulator inside a Ratel sandbox (`RATEL_BASE_URL` set), and fails with `no_fake` elsewhere. A
+context function of `tool(name, { execute })` takes the run's fake of its name. The subpath never
+loads the native engine.
 
 ```ts
-import { ratelTools } from "@ratel-ai/sdk/tools";
-import { aiSdk, tool } from "@ratel-ai/vercel-ai-sdk";
+import { serve } from "@ratel-ai/sdk/serve";
+import { agentRun, fake, ratelTools } from "@ratel-ai/sdk/tools";
+import { aiSdk } from "@ratel-ai/vercel-ai-sdk";
 
-const refundOrder = tool({
-  description: "Refunds an order.",
-  inputSchema: z.object({ orderId: z.string() }),
-  execute: async ({ orderId }) => payments.refund(orderId),
-  fake: ({ orderId }) => ({ orderId, status: "refunded" }),
-});
-const tools = {
-  ...ratelTools({ refundOrder }, aiSdk()),
-  ...ratelTools(await github.tools(), aiSdk(), { fakes: { create_issue: { id: 1 } } }),
-};
+serve(
+  agentRun(({ messages }) => generateText({ model, tools: ratelTools(tools, aiSdk(), { agent: "support" }), messages }), {
+    fakes: [fake(refundOrder, ({ orderId }) => ({ orderId, status: "refunded" }))],
+  }),
+);
 ```
 
 ## Package layout

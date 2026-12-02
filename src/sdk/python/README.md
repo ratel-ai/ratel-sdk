@@ -341,34 +341,43 @@ schema=)` lets Ratel answer a simulated call from a recorded call or its model, 
 from each response. See
 [`examples/sandbox-python-agent`](../../../examples/sandbox-python-agent/README.md).
 
-### The tools hook: `hook_tool` and `ratel_tools`
+### The core of `serve(agent)`: `ratel_ai.tools`
 
-`ratel_ai.tools.hook_tool(tool, adapter=None, *, fake=..., name=None)` hooks one tool and keeps
-its signature. With a plain function, mypy checks the fake against it: a function of the same
-arguments that returns the same result (an awaitable of it for an async tool), or a fixed result.
-A framework adapter's tool constructor calls it (Pydantic AI: `Tool(refund_order, fake=...)` of
-`ratel_ai_pydantic_ai`).
+Each framework package exports `serve(agent, fakes=[...])`, `with_ratel(agent)` and
+`fake(tool, fn)`, built on this module. It is for adapter authors:
 
-`ratel_ai.tools.ratel_tools(tools, adapter=None, *, fakes=None)` hooks the tools the agent did not
-construct (an MCP server's, a toolkit's). It takes a list or a dict of tools and returns the same
-shape.
+- `agent_run(run, fakes=[...])` and `serve_agent(run, fakes=[...])`: the run function of an agent
+  for `serve`. Each run gets the fakes and an `AgentCall`: the standard input as messages
+  (`{"messages": [...]}`, `{"message": ...}` or a string, else `invalid_input`), the params, the
+  run id and the `traceparent`. `run` can be sync or async; telemetry is flushed after it.
+- `ratel_tools(tools, adapter=None, *, agent=None, fakes=())`: wraps a list or a dict of tools,
+  returned with the same shape. Each tool applies the mode of the run like `tool()`, takes the
+  description that the run request gives it (`tools.<name>.description`), and is in the agent's
+  catalog. Plain functions need no adapter: the name is the dict key or `__name__`, the
+  description the docstring, the schema the signature. A framework's tool objects go through a
+  `ToolsAdapter` (`read`, `wrap`, `describe`).
+- `send_agent_catalog(agent, tools)`: the agent's catalog. Inside a run, the tools go in
+  `declaredTools` of the run response. The definitions go out as `ratel.catalog.definition` log
+  events with `gen_ai.agent.name`, at the first run (or the first call of a wrapped tool) once
+  telemetry is set up, and again when the catalog changes, never at import.
+- `fake(tool, fn)`: with a function, mypy checks `fn` against it (the same arguments, the same
+  result or an awaitable of it, or a fixed result). `fake("name", fn)` is untyped, for MCP tools
+  and context functions.
 
-Each hooked tool applies the mode of the run like `tool()`, and takes the description that the run
-request gives it (`tools.<name>.description`). It goes into the registry of declared tools, listed
-in `declaredTools` of each run response. Hooking does no I/O: the definitions go out as
-`ratel.catalog.definition` log events, once each per process, on the first hooked call after
-OpenTelemetry is set up (or `flush_tool_definitions()`). Plain functions need no adapter: the name
-is the dict key or `__name__`, the description the docstring, the schema the signature. A
-framework's tool objects go through a `ToolsAdapter` (`read`, `wrap`, `describe`).
+A simulated tool answers from its fake: the `fakes` of `ratel_tools`, else the run's
+(`use_run_fakes`), by the tool or by its name. Without one, it asks Ratel's simulator inside a
+Ratel sandbox (`RATEL_BASE_URL` set), and fails with `no_fake` elsewhere. A context function of
+`tool(name, execute)` takes the run's fake of its name.
 
 ```python
-from ratel_ai.tools import hook_tool, ratel_tools
+from ratel_ai.serve import serve
+from ratel_ai.tools import agent_run, fake, ratel_tools
 
-refund = hook_tool(refund_order, fake=lambda order_id: {"order_id": order_id, "status": "refunded"})
+def reply(call):
+    tools = ratel_tools([lookup_order, refund_order], agent="support")
+    return my_agent(tools).reply(call.messages)
 
-def run(args: RunArgs) -> dict:
-    tools = [refund, *ratel_tools(mcp_tools, adapter, fakes={"create_issue": {"id": 1}})]
-    return my_agent(tools).reply(args.input)
+serve(agent_run(reply, fakes=[fake(refund_order, lambda order_id: {"status": "refunded"})]))
 ```
 
 ### Tools on a worker thread

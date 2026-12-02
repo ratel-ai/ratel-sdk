@@ -1,8 +1,9 @@
 import type { DeclaredToolDefinition } from "../serve/contract.js";
-import { declaredTools, declaredToolsVersion, keepDeclaredTool } from "../serve/declared.js";
-import { activeRun } from "../serve/scope.js";
+import { FakeTable, fake as makeFake, type ToolFake } from "../serve/fakes.js";
+import { activeRun, declareRunTools } from "../serve/scope.js";
+import { simulate } from "../serve/simulate.js";
 import { ToolCallError, type ToolCallInfo, tool } from "../serve/tool.js";
-import { recordDeclaredToolDefinitions } from "../telemetry.js";
+import { sendAgentCatalog } from "./catalog.js";
 
 /** What the hook reads of one tool: see {@link ToolsAdapter.read}. */
 export interface ToolFacts {
@@ -56,37 +57,39 @@ export type Fake<I, O> = ((input: I, call: ToolCallInfo) => O | Promise<O>) | O;
 /** The fake of a tool `T` under the typing `F` of its framework. */
 export type FakeOf<F extends ToolTyping, T> = Fake<ToolInput<F, T>, ToolOutput<F, T>>;
 
-/** The literal `name` of a tool of a list, the key of its fake in {@link ToolFakes}. */
-export type ToolName<E> = E extends {
-  /** The name of the tool. */
-  readonly name: infer N extends string;
-}
-  ? N
-  : never;
+/** The fake of a tool by its name: a function of any input, or a fixed output. */
+export type UntypedFake =
+  // biome-ignore lint/suspicious/noExplicitAny: a tool known only by its name has no input type.
+  | ((input: Record<string, any>, call: ToolCallInfo) => unknown)
+  | object
+  | string
+  | number
+  | boolean
+  | null;
 
 /**
- * The fakes of a set of tools, by name: the keys of a record, or the literal `name` of each tool
- * of a list. Each fake is typed from its tool.
+ * `fake(tool, fn)` typed from a framework's tools: see {@link fakeFor}. With a tool object, `fn`
+ * follows the tool's input and output; with a name (an MCP tool, a context function), it is
+ * untyped.
  */
-export type ToolFakes<TOOLS, F extends ToolTyping> = TOOLS extends readonly (infer E)[]
-  ? {
-      [N in ToolName<E>]?: FakeOf<
-        F,
-        Extract<
-          E,
-          {
-            /** The name of the tool. */
-            readonly name: N;
-          }
-        >
-      >;
-    }
-  : { [K in keyof TOOLS]?: FakeOf<F, TOOLS[K]> };
+export interface FakeHelper<F extends ToolTyping> {
+  /** The fake of a tool object, typed from it. */
+  <T extends object>(tool: T, fn: FakeOf<F, T>): ToolFake;
+  /** The fake of a tool by its name, untyped. */
+  (name: string, fn: UntypedFake): ToolFake;
+}
 
 /**
- * How one framework's tools map onto the hook: the second argument of {@link ratelTools}. Each
- * adapter's existing adapter object carries these fields. Each function returns a copy, never
- * changes the tool it gets.
+ * The `fake(tool, fn)` of a framework, typed by its {@link ToolTyping}. Each adapter exports it:
+ * `export const fake = fakeFor<AiSdkTyping>();`.
+ */
+export function fakeFor<F extends ToolTyping>(): FakeHelper<F> {
+  return makeFake as FakeHelper<F>;
+}
+
+/**
+ * How one framework's tools map onto the hook. Each adapter's existing adapter object carries
+ * these fields. Each function returns a copy, never changes the tool it gets.
  */
 export interface ToolsAdapter<T, F extends ToolTyping = ToolTyping> {
   /**
@@ -111,82 +114,87 @@ export interface ToolsAdapter<T, F extends ToolTyping = ToolTyping> {
 }
 
 /** Options of {@link ratelTools}. */
-export interface ToolsHookOptions<TOOLS = unknown, F extends ToolTyping = ToolTyping> {
+export interface RatelToolsOptions {
   /**
-   * The fake of each tool, by its name, for mode `simulated`: a function of its input that
-   * returns its output, or a fixed output. It wins over a fake the tool carries. A simulated tool
-   * with no fake fails with the code `no_fake`, and it never runs.
+   * The agent whose tools these are. Its catalog goes out at the first call of one of its tools,
+   * or at once inside a run, and again when it changes; never while hooking outside a run.
    */
-  fakes?: ToolFakes<TOOLS, F>;
+  agent?: string;
+  /**
+   * Fakes for mode `simulated`, from `fake(tool, fn)`. They win over the run's fakes (the ones
+   * the eval entry gives `serve`). Without either, a simulated call asks Ratel's simulator in a
+   * Ratel sandbox, and fails with `no_fake` elsewhere.
+   */
+  fakes?: readonly ToolFake[];
 }
 
-/** Options of {@link hookTool}. */
-export interface HookToolOptions<I = unknown, O = unknown> {
-  /** The name of the tool. Default: what the adapter reads. */
-  name?: string;
-  /** The fake of the tool. Default: the fake it carries (see {@link withFake}). */
-  fake?: Fake<I, O>;
-}
-
-const FAKE = Symbol.for("@ratel-ai/sdk.tool-fake");
 const HOOKED = Symbol.for("@ratel-ai/sdk.tool-hooked");
 
 /**
- * A copy of a framework's tool that carries its fake, for a tool whose name is known only later
- * (the key of a record): {@link ratelTools} or {@link hookTool} reads it.
- */
-export function withFake<T extends object>(frameworkTool: T, fake: unknown): T {
-  const copy = Object.assign(Object.create(Object.getPrototypeOf(frameworkTool)), frameworkTool);
-  Object.defineProperty(copy, FAKE, { value: fake, enumerable: false });
-  return copy as T;
-}
-
-/** The fake a tool carries, if any. */
-function carriedFake(value: unknown): { fake: unknown } | undefined {
-  if (value !== null && typeof value === "object" && Object.hasOwn(value, FAKE)) {
-    return { fake: (value as Record<symbol, unknown>)[FAKE] };
-  }
-  return undefined;
-}
-
-/**
- * Hook one tool of a framework: an adapter's tool constructor calls it. The hooked tool keeps the
- * framework's type and:
+ * Wrap a framework's tools for Ratel, for adapter authors: each adapter's `serve` and
+ * `withRatel` call it with the tools where the agent's tools come together. Each tool:
  *
  * 1. applies the mode of the run (see `tool` of `@ratel-ai/sdk/serve`): `simulated` answers from
- *    the fake, `recorded` from the fixtures of the run, `live` runs the tool. Outside a run, the
+ *    its fake, `recorded` from the fixtures of the run, `live` runs the tool. Outside a run, the
  *    tool runs as before;
- * 2. inside a run whose request sets a description for the tool, takes that description, the one
- *    the model sees;
- * 3. goes into the registry of declared tools. Hooking does no I/O: the definitions go out when
- *    {@link flushToolDefinitions} runs, which each hooked call does.
+ * 2. inside a run whose request sets a description for the tool, takes that description;
+ * 3. is in the agent's catalog (see {@link sendAgentCatalog}), and inside a run, in the run
+ *    response's `declaredTools`.
  *
- * A tool the adapter does not read (a hosted tool) comes back as it is.
+ * It returns the tools in the shape and type it got. A tool the adapter does not read (a hosted
+ * tool) comes back as it is.
  */
-export function hookTool<T, F extends ToolTyping = ToolTyping>(
-  frameworkTool: T,
-  adapter: ToolsAdapter<T, F>,
-  options: HookToolOptions<ToolInput<F, T>, ToolOutput<F, T>> = {},
-): T {
-  return hookOne(frameworkTool, adapter, options.name, options);
+export function ratelTools<T, TOOLS extends Record<string, T> | readonly T[]>(
+  tools: TOOLS,
+  adapter: ToolsAdapter<T, ToolTyping>,
+  options: RatelToolsOptions = {},
+): TOOLS {
+  const given = new FakeTable(options.fakes ?? []);
+  const definitions: DeclaredToolDefinition[] = [];
+  let sent = false;
+  // Outside a run, once: the catalog's hash keeps the events to one per change. Inside each run,
+  // again, so each run response lists the tools.
+  const sendCatalog = () => {
+    if (sent && !activeRun()) return;
+    sent = true;
+    if (options.agent !== undefined) sendAgentCatalog(options.agent, definitions);
+    else declareRunTools(definitions);
+  };
+  const hook = (original: T, key: string | undefined): T => {
+    const facts = adapter.read(original, key);
+    if (!facts) return original;
+    definitions.push(definitionOf(facts));
+    return hookOne(original, facts, adapter, given, sendCatalog);
+  };
+  const result = Array.isArray(tools)
+    ? (tools as readonly T[]).map((original) => hook(original, undefined))
+    : Object.fromEntries(
+        Object.entries(tools as Record<string, T>).map(([key, original]) => [
+          key,
+          hook(original, key),
+        ]),
+      );
+  if (activeRun()) sendCatalog();
+  return result as unknown as TOOLS;
 }
 
 function hookOne<T>(
   original: T,
+  facts: ToolFacts,
   adapter: ToolsAdapter<T, ToolTyping>,
-  key: string | undefined,
-  options: { fake?: unknown },
+  given: FakeTable,
+  sendCatalog: () => void,
 ): T {
-  const facts = adapter.read(original, key);
-  if (!facts) return original;
-  // A tool hooked before (a record bound twice) keeps its one wrapper: a second would record
-  // each call twice.
-  const already = hookedName(original) === facts.name;
+  // A tool hooked before (a record wrapped twice) keeps its one wrapper: a second one would
+  // record each call twice.
   let hooked = original;
-  if (!already) {
-    const fake = Object.hasOwn(options, "fake") ? { fake: options.fake } : carriedFake(original);
-    keepDeclaredTool(definitionOf(facts));
-    hooked = adapter.wrap(original, (input, real) => modeCall(facts.name, fake, input, real));
+  if (hookedName(original) !== facts.name) {
+    hooked = adapter.wrap(original, (input, real) => {
+      sendCatalog();
+      const found =
+        given.find(facts.name, original) ?? activeRun()?.fakes.find(facts.name, original);
+      return modeCall(facts, found, input, real);
+    });
   }
   const description = activeRun()?.tools[facts.name]?.description;
   if (typeof description === "string" && description !== facts.description) {
@@ -210,52 +218,39 @@ function hookedName(value: unknown): unknown {
     : undefined;
 }
 
-/**
- * Hook a set of tools that the developer did not construct (an MCP server's tools, a toolkit),
- * with the framework's existing adapter object: `ratelTools(await mcp.tools(), aiSdk(), { fakes })`.
- * It also names a record of tools built with an adapter's constructor: the keys are the names.
- * Each tool goes through {@link hookTool}. It returns the tools in the shape it got: a record
- * stays a record, a list stays a list, and the type stays the same.
- */
-export function ratelTools<T, TOOLS extends Record<string, T> | readonly T[], F extends ToolTyping>(
-  tools: TOOLS,
-  adapter: ToolsAdapter<T, F>,
-  options: ToolsHookOptions<NoInfer<TOOLS>, F> = {},
-): TOOLS {
-  const fakes = (options.fakes ?? {}) as Record<string, unknown>;
-  const hook = (original: T, key: string | undefined): T => {
-    const name = adapter.read(original, key)?.name;
-    const given = name !== undefined && Object.hasOwn(fakes, name) ? { fake: fakes[name] } : {};
-    return hookOne(original, adapter as ToolsAdapter<T, ToolTyping>, key, given);
-  };
-  const result = Array.isArray(tools)
-    ? (tools as readonly T[]).map((original) => hook(original, undefined))
-    : Object.fromEntries(
-        Object.entries(tools as Record<string, T>).map(([key, original]) => [
-          key,
-          hook(original, key),
-        ]),
-      );
-  return result as unknown as TOOLS;
-}
-
 function modeCall(
-  name: string,
-  fake: { fake: unknown } | undefined,
+  facts: ToolFacts,
+  found: { fake: unknown } | undefined,
   input: unknown,
   real: () => unknown,
 ): Promise<unknown> {
-  flushToolDefinitions();
-  const answer = fake?.fake;
-  return tool(name, {
+  return tool(facts.name, {
     execute: async () => real(),
-    fake: fake
-      ? (_args, call) =>
-          typeof answer === "function"
-            ? (answer as (i: unknown, c: ToolCallInfo) => unknown)(input, call)
-            : answer
-      : undefined,
+    fake: fakeHandler(facts, found, input),
   })((input ?? {}) as Record<string, unknown>);
+}
+
+// The fake of one call: the one found, else Ratel's simulator inside a Ratel sandbox, else none
+// (the call fails with `no_fake`).
+function fakeHandler(
+  facts: ToolFacts,
+  found: { fake: unknown } | undefined,
+  input: unknown,
+): ((args: unknown, call: ToolCallInfo) => unknown) | undefined {
+  if (found) {
+    const answer = found.fake;
+    return (_args, call) =>
+      typeof answer === "function"
+        ? (answer as (i: unknown, c: ToolCallInfo) => unknown)(input, call)
+        : structuredClone(answer);
+  }
+  if (process.env.RATEL_BASE_URL?.trim()) {
+    return simulate({ description: facts.description, schema: facts.inputSchema }) as (
+      args: unknown,
+      call: ToolCallInfo,
+    ) => unknown;
+  }
+  return undefined;
 }
 
 function definitionOf(facts: ToolFacts): DeclaredToolDefinition {
@@ -265,36 +260,4 @@ function definitionOf(facts: ToolFacts): DeclaredToolDefinition {
   };
   if (facts.inputSchema !== undefined) definition.inputSchema = facts.inputSchema;
   return definition;
-}
-
-// The content hash of each declared tool that went out, by name: once per process.
-const emittedHashes = new Map<string, string>();
-// The version of the registry at the last flush: a flush with no new definition does nothing.
-let flushedVersion = -1;
-
-/**
- * Send the definitions of the registry that have not gone out yet, as `ratel.catalog.definition`
- * log events (when telemetry is set up). Each hooked call runs it; call it after setting up
- * telemetry to send them at once.
- */
-export function flushToolDefinitions(): void {
-  const version = declaredToolsVersion();
-  if (version === flushedVersion) return;
-  flushedVersion = version;
-  recordDeclaredToolDefinitions(
-    declaredTools().map((definition) => ({
-      id: definition.name,
-      name: definition.name,
-      description: definition.description,
-      inputSchema: definition.inputSchema ?? null,
-      outputSchema: null,
-    })),
-    emittedHashes,
-  );
-}
-
-/** @internal For tests: forget which definitions went out. */
-export function resetDeclaredHashes(): void {
-  emittedHashes.clear();
-  flushedVersion = -1;
 }

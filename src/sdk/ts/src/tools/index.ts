@@ -1,24 +1,17 @@
 /**
- * `@ratel-ai/sdk/tools`: the core of the tools hook. An adapter's tool constructor (`tool` of
- * `@ratel-ai/vercel-ai-sdk`, …) calls {@link hookTool} with the framework's tool and its typed
- * fake; {@link ratelTools} hooks tools the developer did not construct, with the framework's
- * existing adapter object. A hooked tool applies the tool modes of each sandbox run and the
- * description that a run sets, and goes into the registry of declared tools. Nothing here loads
- * the native engine.
+ * `@ratel-ai/sdk/tools`: the core that each framework package builds its `serve(agent, { fakes })`,
+ * `withRatel(agent)` and `fake(tool, fn)` on (ADR 0018 of ratel-ai/ratel). For adapter authors:
  *
- * ```ts
- * import { ratelTools } from "@ratel-ai/sdk/tools";
- * import { aiSdk } from "@ratel-ai/vercel-ai-sdk";
+ * - {@link agentRun} / {@link serveAgent}: the run function of an agent: the run's fakes, the
+ *   standard input as messages, the flush of telemetry;
+ * - {@link ratelTools}: wrap the tools where the agent's tools come together, with the run's
+ *   modes and description overrides, in the agent's catalog;
+ * - {@link sendAgentCatalog}: the catalog of one agent, sent at the first run and again when it
+ *   changes, never at import;
+ * - {@link fakeFor}: the adapter's `fake(tool, fn)`, typed from its framework's tools.
  *
- * const tools = ratelTools(await mcp.tools(), aiSdk(), {
- *   fakes: { search_issues: { content: [] } },
- * });
- * ```
- *
- * It also exports the ids of the capability tools, for adapters that must not load the engine.
- *
- * Context functions that the code calls on its own (not the model) use `tool` of
- * `@ratel-ai/sdk/serve`: they get the modes and are not declared.
+ * Nothing here loads the native engine. It also exports the ids of the capability tools, for
+ * adapters that must not load the engine.
  *
  * @packageDocumentation
  */
@@ -30,22 +23,29 @@ export {
   SEARCH_CAPABILITIES_ID,
 } from "../capabilities.js";
 export type { DeclaredToolDefinition } from "../serve/contract.js";
-export { declaredTools } from "../serve/declared.js";
+export { fake, isToolFake, type ToolFake } from "../serve/fakes.js";
 export { GET_SKILL_CONTENT_ID } from "../skill-tools.js";
 export {
+  type AgentCall,
+  type AgentMessage,
+  type AgentRunOptions,
+  agentRun,
+  flushTelemetry,
+  messagesOf,
+  serveAgent,
+} from "./agent.js";
+export { sendAgentCatalog } from "./catalog.js";
+export {
   type Fake,
+  type FakeHelper,
   type FakeOf,
-  flushToolDefinitions,
-  type HookToolOptions,
-  hookTool,
+  fakeFor,
+  type RatelToolsOptions,
   ratelTools,
   type ToolFacts,
-  type ToolFakes,
   type ToolInput,
-  type ToolName,
   type ToolOutput,
   type ToolsAdapter,
-  type ToolsHookOptions,
   type ToolTyping,
-  withFake,
+  type UntypedFake,
 } from "./hook.js";
