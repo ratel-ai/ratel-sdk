@@ -15,6 +15,10 @@
       "types": "./dist/observability.d.ts",
       "default": "./dist/observability.js"
     },
+    "./serve": {
+      "types": "./dist/serve.d.ts",
+      "default": "./dist/serve.js"
+    },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   },

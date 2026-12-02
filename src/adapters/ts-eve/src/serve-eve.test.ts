@@ -1,0 +1,237 @@
+import type { RunRequest, ServeHandle } from "@ratel-ai/sdk/serve";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type EveClient, type ServeEveOptions, serveEve } from "./serve-eve.js";
+import type { EveStub } from "./stubs.js";
+
+const handles: ServeHandle[] = [];
+afterEach(async () => {
+  await Promise.all(handles.splice(0).map((h) => h.close()));
+});
+
+type Event = { type: string; data: Record<string, unknown> };
+
+/** A fake eve: it records each session it creates and replays the given events. */
+function fakeEve(turn: { events?: Event[]; reply?: string; data?: unknown; failed?: string }) {
+  const created: { message: string; stubs?: readonly EveStub[] }[] = [];
+  const ended = vi.fn(async () => ({}));
+  const client: EveClient = {
+    health: async () => ({ ok: true }),
+    sessions: {
+      create: async (input) => {
+        created.push(input);
+        return {
+          session: {
+            async *stream() {
+              yield* turn.events ?? [];
+            },
+            end: ended,
+          },
+          delivery: {
+            result: async () =>
+              turn.failed
+                ? { status: "failed", error: { message: turn.failed } }
+                : {
+                    status: "completed",
+                    reply: turn.reply ?? "",
+                    data: turn.data,
+                    sessionId: "s1",
+                  },
+          },
+        };
+      },
+    },
+  };
+  return { client, created, ended };
+}
+
+async function start(client: EveClient, options: ServeEveOptions = {}) {
+  const handle = await serveEve({ client, port: 0, host: "127.0.0.1", ...options });
+  handles.push(handle);
+  return `http://127.0.0.1:${handle.port}`;
+}
+
+async function run(base: string, overrides: Partial<RunRequest> = {}) {
+  const body: RunRequest = {
+    v: 1,
+    runId: "run_1",
+    input: { message: "a poster" },
+    params: {},
+    tools: {},
+    fixtures: [],
+    ...overrides,
+  };
+  const res = await fetch(`${base}/ratel/run`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+const call = (id: string, name: string, input: unknown, kind = "tool"): Event => ({
+  type: "call.requested",
+  data: { callId: id, capability: { kind, name }, input },
+});
+const settled = (id: string, outcome: string, rest: Record<string, unknown> = {}): Event => ({
+  type: "call.settled",
+  data: { callId: id, outcome, ...rest },
+});
+
+describe("serveEve", () => {
+  it("runs one eve session with the stubs of the run and answers with the reply", async () => {
+    const eve = fakeEve({ reply: "Here is your poster." });
+    const base = await start(eve.client, { fakes: { generate_image: { url: "https://x/1.png" } } });
+    const { status, body } = await run(base, {
+      tools: { generate_image: { mode: "simulated" }, research: { mode: "live" } },
+    });
+    expect(status).toBe(200);
+    expect(body.output).toEqual({ reply: "Here is your poster." });
+    expect(eve.created).toEqual([
+      {
+        message: "a poster",
+        stubs: [
+          {
+            id: "ratel:fake:generate_image",
+            tool: "generate_image",
+            outcome: { response: { url: "https://x/1.png" } },
+          },
+        ],
+      },
+    ]);
+    expect(eve.ended).toHaveBeenCalledOnce();
+  });
+
+  it("sends no stubs when every tool is live", async () => {
+    const eve = fakeEve({ reply: "ok" });
+    const base = await start(eve.client);
+    await run(base, { tools: { research: { mode: "live" } }, input: "plain text" });
+    expect(eve.created).toEqual([{ message: "plain text" }]);
+  });
+
+  it("records each tool call with the mode that answered it", async () => {
+    const eve = fakeEve({
+      reply: "done",
+      events: [
+        call("c1", "research", { q: "jazz" }),
+        settled("c1", "completed", { output: ["art deco"] }),
+        call("c2", "generate_image", { prompt: "jazz" }),
+        settled("c2", "completed", { output: { url: "https://x/1.png" } }),
+        call("c3", "view_image", { url: "https://x/1.png" }),
+        settled("c3", "failed", {
+          error: {
+            code: "tool_error",
+            message: "The tool view_image is simulated and has no fake.",
+          },
+        }),
+        call("c4", "lookup", { id: "B" }),
+        settled("c4", "failed", {
+          error: {
+            code: "tool_error",
+            message: "The tool lookup is recorded and has no fixture for these arguments.",
+          },
+        }),
+        call("c5", "eve__tool", {}, "control"),
+        settled("c5", "completed", { output: 1 }),
+        call("c6", "live_tool", {}),
+        settled("c6", "failed", { error: { code: "x", message: "boom" } }),
+      ],
+    });
+    const base = await start(eve.client, { fakes: { generate_image: { url: "https://x/1.png" } } });
+    const { body } = await run(base, {
+      tools: {
+        research: { mode: "live" },
+        generate_image: { mode: "simulated" },
+        view_image: { mode: "simulated" },
+        lookup: { mode: "recorded" },
+      },
+    });
+    expect(body.toolCalls).toEqual([
+      { name: "research", args: { q: "jazz" }, mode: "live", result: ["art deco"] },
+      {
+        name: "generate_image",
+        args: { prompt: "jazz" },
+        mode: "simulated",
+        result: { url: "https://x/1.png" },
+      },
+      {
+        name: "view_image",
+        args: { url: "https://x/1.png" },
+        mode: "simulated",
+        error: { code: "no_fake", message: "The tool view_image is simulated and has no fake." },
+      },
+      {
+        name: "lookup",
+        args: { id: "B" },
+        mode: "recorded",
+        error: {
+          code: "no_fixture",
+          message: "The tool lookup is recorded and has no fixture for these arguments.",
+        },
+      },
+      {
+        name: "live_tool",
+        args: {},
+        mode: "live",
+        error: { code: "tool_failed", message: "boom" },
+      },
+    ]);
+  });
+
+  it("sums the model usage of the turn", async () => {
+    const eve = fakeEve({
+      reply: "ok",
+      events: [
+        {
+          type: "usage.recorded",
+          data: { kind: "model", usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.5 } },
+        },
+        {
+          type: "usage.recorded",
+          data: { kind: "model", usage: { inputTokens: 5, outputTokens: 1 } },
+        },
+      ],
+    });
+    const base = await start(eve.client);
+    const { body } = await run(base);
+    expect(body.usage).toEqual({ inputTokens: 15, outputTokens: 3, costUsd: 0.5 });
+  });
+
+  it("maps the turn to the output with output()", async () => {
+    const eve = fakeEve({
+      reply: "two drafts",
+      events: [
+        call("c1", "generate_image", {}),
+        settled("c1", "completed", { output: { url: "u1" } }),
+      ],
+    });
+    const base = await start(eve.client, {
+      output: (turn) => ({ reply: turn.reply, images: turn.calls.map((c) => c.output) }),
+    });
+    const { body } = await run(base);
+    expect(body.output).toEqual({ reply: "two drafts", images: [{ url: "u1" }] });
+  });
+
+  it("adds the structured output of the turn as data", async () => {
+    const eve = fakeEve({ reply: "r", data: { score: 3 } });
+    const base = await start(eve.client);
+    expect((await run(base)).body.output).toEqual({ reply: "r", data: { score: 3 } });
+  });
+
+  it("fails the run when the eve turn fails, and ends the session", async () => {
+    const eve = fakeEve({ failed: "model overloaded" });
+    const base = await start(eve.client);
+    const { status, body } = await run(base);
+    expect(status).toBe(500);
+    expect(body.error).toEqual({ code: "run_failed", message: "model overloaded" });
+    expect(eve.ended).toHaveBeenCalledOnce();
+  });
+
+  it("refuses an input with no message", async () => {
+    const eve = fakeEve({ reply: "ok" });
+    const base = await start(eve.client);
+    const { status, body } = await run(base, { input: { text: "hi" } });
+    expect(status).toBe(500);
+    expect(body.error.code).toBe("invalid_input");
+    expect(eve.created).toEqual([]);
+  });
+});

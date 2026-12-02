@@ -1,0 +1,25 @@
+# The configuration of sandbox-eve-agent on Ratel, written by ratel init. The Dockerfile holds
+# its environment. Reference: protocol/sandbox/v1 of ratel-sdk.
+#
+# tools: each run sets the mode of each tool. simulated answers from a fake and recorded from
+# the saved results of a trace; neither runs the tool. Set live only for tools that are safe
+# to run for real (read-only ones). The smoke check of each version runs input.example with
+# every tool simulated.
+# secrets: the names only. Set the values on Ratel, in the Secrets of the sandbox.
+# network.allow: list the domains that the container may reach, e.g. [api.anthropic.com].
+name: sandbox-eve-agent
+image:
+  dockerfile: Dockerfile
+  context: .
+run:
+  mode: http
+  port: 8080
+  timeoutSeconds: 300
+input:
+  example:
+    message: Hello! What can you do?
+tools:
+  lookup_order:
+    mode: live # read-only: it runs for real
+  refund_order:
+    mode: simulated
