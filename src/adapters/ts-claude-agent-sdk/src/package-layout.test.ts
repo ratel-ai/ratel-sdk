@@ -10,15 +10,16 @@ describe("package layout", () => {
     const entry = await import("./index.js");
     expect(Object.keys(entry).sort()).toEqual([
       "INTERNAL_TOOLS",
-      "claudeAgentSdk",
+      "fake",
       "ratelHooks",
-      "tool",
+      "serve",
+      "withRatel",
     ]);
   });
 
   it("re-exports nothing of the tools hook", async () => {
     const entry: Record<string, unknown> = await import("./index.js");
-    for (const name of ["ratelTools", "applyToolsHook", "declaredTools", "discoveryReady"]) {
+    for (const name of ["ratelTools", "claudeAgentSdk", "tool", "declaredTools", "serveAgent"]) {
       expect(entry[name]).toBeUndefined();
     }
   });

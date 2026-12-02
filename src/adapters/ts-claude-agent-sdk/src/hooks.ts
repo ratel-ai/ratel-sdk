@@ -51,9 +51,9 @@ const EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDe
  * with its result, a denied call with the error code `not_live`. The name of such a tool in the
  * run request is the name the model sees.
  *
- * The tools of an in-process MCP server hooked with `ratelTools(tools, claudeAgentSdk())` answer
- * their own modes: the hook leaves them alone. The tools of {@link INTERNAL_TOOLS} always go ahead. Outside a run, the
- * hooks do nothing.
+ * The tools of the in-process MCP servers that `serve()` and `withRatel()` wrap answer their own
+ * modes: the hook leaves them alone. The tools of {@link INTERNAL_TOOLS} always go ahead. Outside a
+ * run, the hooks do nothing. `serve()` and `withRatel()` add these hooks themselves.
  */
 export function ratelHooks(hooks: Hooks = {}, options: RatelHooksOptions = {}): Hooks {
   const internal = new Set(options.internal ?? INTERNAL_TOOLS);

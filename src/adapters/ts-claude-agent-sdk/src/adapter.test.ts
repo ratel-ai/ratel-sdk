@@ -1,8 +1,8 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
-import { declaredTools, ratelTools, type ToolsHookOptions } from "@ratel-ai/sdk/tools";
+import { fake, type RatelToolsOptions, ratelTools } from "@ratel-ai/sdk/tools";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { claudeAgentSdk } from "./index.js";
+import { claudeAgentSdk } from "./adapter.js";
 import { closeAll, runOnce } from "./test-support/run.js";
 
 const realRefund = vi.fn(async ({ order_id }: { order_id: string }) => ({
@@ -13,11 +13,16 @@ const tools = () => [
   tool("refund_order", "Refunds an order.", { order_id: z.string() }, realRefund),
 ];
 
-const fakes = { refund_order: (input: { order_id: string }) => ({ status: "faked", ...input }) };
+// A fake typed from the tool returns a CallToolResult. At run time any value goes, as text: this
+// fake is by name, untyped, to test that.
+const fakes = [
+  fake("refund_order", (input: Record<string, unknown>) => ({ status: "faked", ...input })),
+];
+const untyped: RatelToolsOptions = { fakes };
 
 /** Build the tools inside the run, as the lift recipe says, and call the refund once. */
 const agent =
-  (options: ToolsHookOptions = { fakes }) =>
+  (options: RatelToolsOptions = untyped) =>
   async () => {
     const [refund] = ratelTools(tools(), claudeAgentSdk(), options);
     return refund?.handler({ order_id: "42" }, {});
@@ -36,7 +41,7 @@ describe("ratelTools(tools, claudeAgentSdk())", () => {
     expect(hooked[0]).not.toBe(original[0]);
     expect(hooked[0]?.name).toBe("refund_order");
     expect(hooked[0]?.inputSchema).toBe(original[0]?.inputSchema);
-    expect(declaredTools()).toContainEqual({
+    expect(claudeAgentSdk().read(original[0] as never, undefined)).toEqual({
       name: "refund_order",
       description: "Refunds an order.",
       inputSchema: expect.objectContaining({
@@ -48,7 +53,7 @@ describe("ratelTools(tools, claudeAgentSdk())", () => {
   });
 
   it("runs the real handler outside a run", async () => {
-    const [refund] = ratelTools(tools(), claudeAgentSdk(), { fakes });
+    const [refund] = ratelTools(tools(), claudeAgentSdk(), untyped);
     const result = await refund?.handler({ order_id: "7" }, {});
     expect(result?.content).toEqual([{ type: "text", text: "order 7 refunded for real" }]);
     expect(realRefund).toHaveBeenCalledOnce();
@@ -73,7 +78,7 @@ describe("ratelTools(tools, claudeAgentSdk())", () => {
 
   it("passes a fake's CallToolResult through as it is", async () => {
     const answer = { content: [{ type: "text", text: "from the fake" }] };
-    const { body } = await runOnce(agent({ fakes: { refund_order: answer } }), {
+    const { body } = await runOnce(agent({ fakes: [fake("refund_order", answer)] }), {
       refund_order: { mode: "simulated" },
     });
     expect(body.output).toEqual(answer);
@@ -124,12 +129,6 @@ describe("ratelTools(tools, claudeAgentSdk())", () => {
     );
     expect(body.output).toEqual(["Refund a paid order by its id."]);
     expect(ratelTools(tools(), claudeAgentSdk())[0]?.description).toBe("Refunds an order.");
-  });
-
-  it("runs a tool outside the framework, for tool discovery", async () => {
-    const [original] = tools();
-    const result = await claudeAgentSdk().execute?.(original as never, { order_id: "9" });
-    expect(result).toEqual({ content: [{ type: "text", text: "order 9 refunded for real" }] });
   });
 
   it("gives createSdkMcpServer tools it accepts", () => {
