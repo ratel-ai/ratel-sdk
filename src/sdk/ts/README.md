@@ -1885,25 +1885,35 @@ second argument, `{ name }`: a fake that takes an optional second parameter of i
 
 ### The tools hook (`@ratel-ai/sdk/tools`)
 
-`ratelTools(tools, adapter, options)` takes a record or a list of a framework's tools and returns
-the same shape. The adapter is a `ToolsAdapter` (`read`, `wrap`, `describe`, `execute`): each
-adapter package exports one at its `/tools` subpath. For each tool that the adapter reads, it
-declares the definition to Ratel (name, description, input schema: as `ratel.catalog.definition`
-log events when telemetry is set up, and in `declaredTools` of each run response), applies the
-mode of the run like `tool()`, and sets the description that the run request gives the tool
-(`tools.<name>.description`). `declare: false` turns the declaration off, and `fakes` holds the
-fake of each tool by name.
+Each adapter re-exports its framework's tool constructor with one more prop, `fake`, typed from
+the tool's input and output. `ratelTools(tools, adapter, { fakes })` takes a record or a list of a
+framework's tools and returns them with the same shape and type. Use it for the tools the agent
+did not construct (an MCP server's, a toolkit's), and to name a record of tools built with the
+adapter's constructor. The adapter is the framework's existing adapter object (`aiSdk()` of
+`@ratel-ai/vercel-ai-sdk`), which carries the `ToolsAdapter` fields `read`, `wrap` and `describe`.
+`fakes` holds the fake of each tool by name, typed from the tool. `hookTool(tool, adapter,
+{ fake, name })` hooks one tool.
 
-Tool discovery is opt-in: `discovery: ratel(config)` also registers the tools in that instance's
-catalog, and a call through the catalog applies the same modes; `await discoveryReady(tools)` for
-the registration to settle. Without it, the hook never loads the native engine.
+Each hooked tool applies the mode of the run like `tool()`, and takes the description that the
+run request gives it (`tools.<name>.description`). It goes into the registry of declared tools,
+listed in `declaredTools` of each run response. Hooking does no I/O: the definitions go out as
+`ratel.catalog.definition` log events, once each per process, when `flushToolDefinitions()` runs;
+each hooked call runs it. The subpath never loads the native engine.
 
 ```ts
 import { ratelTools } from "@ratel-ai/sdk/tools";
+import { aiSdk, tool } from "@ratel-ai/vercel-ai-sdk";
 
-const tools = ratelTools({ lookupOrder, refundOrder }, adapter, {
-  fakes: { refundOrder: { status: "refunded" } },
+const refundOrder = tool({
+  description: "Refunds an order.",
+  inputSchema: z.object({ orderId: z.string() }),
+  execute: async ({ orderId }) => payments.refund(orderId),
+  fake: ({ orderId }) => ({ orderId, status: "refunded" }),
 });
+const tools = {
+  ...ratelTools({ refundOrder }, aiSdk()),
+  ...ratelTools(await github.tools(), aiSdk(), { fakes: { create_issue: { id: 1 } } }),
+};
 ```
 
 ## Package layout

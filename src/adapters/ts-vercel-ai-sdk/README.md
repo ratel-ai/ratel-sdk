@@ -91,6 +91,26 @@ Both inject the same synthetic `search_capabilities` call/result pair; they diff
 
 Rule of thumb: for a long-lived multi-turn agent that already persists `responseMessages`, `appendRecall` keeps recalls inside the cached prefix across turns. For a one-shot or stateless call — or when you'd rather not store recall pairs in your history — `prepareStep` is the lighter drop-in. Both are shipped so a host can measure `cachedInputTokens` on its own traffic and pick.
 
+## Run the agent's tools in a Ratel sandbox: `tool()` with `fake`
+
+`tool` of this package is AI SDK's `tool()` with one more prop: `fake`, the tool's answer in a Ratel run whose mode for it is `simulated`. It is a function of the tool's input that returns its output (or a promise of it), or a fixed output, and it is typed from `inputSchema` and `execute`. Name the tools by passing their record through `ratelTools(tools, aiSdk())` of `@ratel-ai/sdk/tools`: the keys are the names. The result has the record's type, so it goes to `generateText` as it is.
+
+```ts
+import { ratelTools } from "@ratel-ai/sdk/tools";
+import { aiSdk, tool } from "@ratel-ai/vercel-ai-sdk";
+
+const refundOrder = tool({
+  description: "Refunds an order.",
+  inputSchema: z.object({ orderId: z.string() }),
+  execute: async ({ orderId }) => payments.refund(orderId),
+  fake: ({ orderId }) => ({ orderId, status: "refunded" }),
+});
+
+await generateText({ model, tools: ratelTools({ refundOrder }, aiSdk()), prompt });
+```
+
+In each run of `serve()` (`@ratel-ai/sdk/serve`), a hooked tool follows the mode the run sets: `simulated` answers from `fake`, `recorded` from the run's fixtures, `live` runs `execute`. It takes the description the run sets, and it is declared to Ratel. Outside a run, the tool runs as before. Inside a run, a tool of `tool()` whose record was not named fails with the code `not_named`. Tools the agent does not construct (an MCP client's `tools()`) go through the same call, with their fakes by name: `ratelTools(await mcp.tools(), aiSdk(), { fakes: { create_issue: { id: 1 } } })`. The package root never loads the SDK's native engine.
+
 ## Telemetry: `RatelOtelIntegration` (`ai@7`)
 
 Emission and delivery are separate concerns. `@ratel-ai/sdk` already emits its own
@@ -247,7 +267,7 @@ Each supported major is verified in CI at two exact releases — its floor and i
 ## Package shape
 
 - Package name: `@ratel-ai/vercel-ai-sdk`
-- Two entrypoints: `.` (the adapter) and `./otel` (the `ai@7` telemetry integration).
+- Two entrypoints: `.` (the adapter and `tool()`) and `./otel` (the `ai@7` telemetry integration).
 - Pure TypeScript, and the adapter itself is still glue: `ai@^5.0.0 || ^6.0.0 || ^7.0.0` and `@ratel-ai/sdk` are peers the host already installs, and `@ai-sdk/otel` / `@opentelemetry/api` are *optional* peers only `./otel` needs. Its one runtime dependency is `@ratel-ai/telemetry`, the zero-dependency `ratel.*` constants package that `./otel` imports unconditionally — a peer there could go unmet or unhoisted and break the import at load time, which no typecheck would catch.
 - MIT ([ADR-0009](../../../docs/adr/0009-licensing.md)); member of the pnpm workspace; `publishConfig` provenance on.
 
