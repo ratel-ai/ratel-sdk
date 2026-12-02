@@ -1,0 +1,70 @@
+{
+  "name": "@ratel-ai/claude-agent-sdk",
+  "version": "0.1.0-rc.0",
+  "description": "Claude Agent SDK adapter for Ratel: one call applies the sandbox tool modes to the tools of an in-process MCP server, and a PreToolUse hook answers them for built-in and external tools.",
+  "private": false,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "license": "MIT",
+  "author": "Agentified",
+  "homepage": "https://github.com/ratel-ai/ratel-sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ratel-ai/ratel-sdk.git",
+    "directory": "src/adapters/ts-claude-agent-sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/ratel-ai/ratel-sdk/issues"
+  },
+  "keywords": [
+    "ratel",
+    "claude-agent-sdk",
+    "anthropic",
+    "framework-adapter",
+    "tool-calling",
+    "sandbox",
+    "evals",
+    "ai-agents"
+  ],
+  "engines": {
+    "node": ">=20.6.0"
+  },
+  "files": [
+    "dist",
+    "LICENSE.md",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.example.json",
+    "lint": "biome check src",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": ">=0.2.0",
+    "@ratel-ai/sdk": "workspace:^",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.334",
+    "@anthropic-ai/sdk": "1.16.0",
+    "@biomejs/biome": "^2.4.13",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@ratel-ai/sdk": "workspace:^",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.5",
+    "zod": "^4.4.3"
+  }
+}
