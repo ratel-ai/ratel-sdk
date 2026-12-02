@@ -1,7 +1,7 @@
 import type { DeclaredToolDefinition } from "../serve/contract.js";
 import { declaredTools, declaredToolsVersion, keepDeclaredTool } from "../serve/declared.js";
 import { activeRun } from "../serve/scope.js";
-import { ToolCallError, tool } from "../serve/tool.js";
+import { ToolCallError, type ToolCallInfo, tool } from "../serve/tool.js";
 import { recordDeclaredToolDefinitions } from "../telemetry.js";
 
 /** What the hook reads of one tool: see {@link ToolsAdapter.read}. */
@@ -48,9 +48,10 @@ export type ToolOutput<F extends ToolTyping, T> = (F & {
 
 /**
  * The fake of a tool in mode `simulated`: a function of its input that returns its output (or a
- * promise of it), or a fixed output.
+ * promise of it), or a fixed output. The function also gets the call (`{ name }`), as the fakes
+ * of `tool` of `@ratel-ai/sdk/serve` do: `simulate()` fits.
  */
-export type Fake<I, O> = ((input: I) => O | Promise<O>) | O;
+export type Fake<I, O> = ((input: I, call: ToolCallInfo) => O | Promise<O>) | O;
 
 /** The fake of a tool `T` under the typing `F` of its framework. */
 export type FakeOf<F extends ToolTyping, T> = Fake<ToolInput<F, T>, ToolOutput<F, T>>;
@@ -249,7 +250,10 @@ function modeCall(
   return tool(name, {
     execute: async () => real(),
     fake: fake
-      ? () => (typeof answer === "function" ? (answer as (i: unknown) => unknown)(input) : answer)
+      ? (_args, call) =>
+          typeof answer === "function"
+            ? (answer as (i: unknown, c: ToolCallInfo) => unknown)(input, call)
+            : answer
       : undefined,
   })((input ?? {}) as Record<string, unknown>);
 }
