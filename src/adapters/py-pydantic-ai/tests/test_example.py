@@ -6,18 +6,12 @@ import json
 import urllib.request
 from typing import Any
 
-import pytest
 from ratel_ai.serve import _clear_declared_tools, start_server
 
 from examples import support_agent
-from tests._core import hook
 
 
-def test_the_example_answers_a_simulated_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Until ratel-sdk #61 lands, the core takes the adapter as `mapping=`: see tests/_core.py.
-    monkeypatch.setattr(
-        support_agent, "ratel_tools", lambda tools, adapter, **options: hook(tools, **options)
-    )
+def test_the_example_answers_a_simulated_run() -> None:
     _clear_declared_tools()
     handle = start_server(support_agent.run, port=0, host="127.0.0.1")
     try:
