@@ -1,5 +1,6 @@
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import type { Docker } from "./docker.js";
+import { doctor, doctorReport } from "./doctor.js";
 import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
 import { evalCommand } from "./eval/command.js";
 import { init, initReport } from "./init.js";
@@ -18,6 +19,7 @@ export interface MainIo {
 }
 
 export const USAGE = `Usage:
+  ratel doctor [-f ratel.yaml] [--no-run] [--platform os/arch] [--json]
   ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds]
              [--ci] [--json]
   ratel run --local [-f ratel.yaml] [--image ref] [--input json|@file] [--param name=value]...
@@ -41,7 +43,9 @@ commit and the diff, so Ratel runs the evals the change touches.
 init reads the agent in the folder (default: the folder of -f) and writes its ratel.yaml, its
 Dockerfile and its entry. --ci also writes .github/workflows/ratel.yml (run it from the root of the
 repository). It keeps each file that exists, unless --force. --print-prompt prints the setup prompt
-for a coding agent and writes nothing.
+for a coding agent and writes nothing. doctor checks them and, unless --no-run, builds the image
+for --platform (as push does) and runs input.example with every tool simulated, as the smoke check
+of Ratel does. It prints secret names only, never a value.
 
 Exit codes: 0 ok, 1 the agent failed, 2 usage or ratel.yaml, 3 Ratel refused, 4 Docker or Ratel unavailable.
 `;
@@ -62,6 +66,7 @@ const OPTIONS = {
   version: { type: "string" },
   force: { type: "boolean" },
   "print-prompt": { type: "boolean" },
+  "no-run": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } satisfies ParseArgsOptionsConfig;
 
@@ -110,6 +115,14 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
       });
       io.stdout(values.json ? `${JSON.stringify(result)}\n` : initReport(result));
       return EXIT.ok;
+    }
+    if (command === "doctor") {
+      const result = await doctor(
+        { file: values.file, run: !values["no-run"], platform: values.platform },
+        commandIo,
+      );
+      io.stdout(values.json ? `${JSON.stringify(result)}\n` : doctorReport(result));
+      return result.exit;
     }
     if (command === "push") {
       const timeout = values.timeout === undefined ? 900 : Number(values.timeout);

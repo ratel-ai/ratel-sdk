@@ -153,6 +153,33 @@ pull request.
 - **No agent in the folder:** `--ci` still writes the workflow, and says that it wrote no
   `ratel.yaml`. Without `--ci`, a folder with no agent is a usage error.
 
+## `ratel doctor`
+
+```bash
+ratel doctor [-f ratel.yaml] [--no-run] [--platform os/arch] [--json]
+```
+
+It finds before a push what the smoke check of Ratel would find after it. First it checks the
+files:
+
+| Check      | What it looks at                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| ratel.yaml | the schema, with the line of a wrong field (exit 2)                                            |
+| Dockerfile | that it exists, or the `image.ref`                                                             |
+| port       | that `EXPOSE` matches `run.port`                                                               |
+| context    | that `COPY . .` does not send `.env` files (`.dockerignore`)                                   |
+| secrets    | that no secret is set by `ENV`/`ARG` in the Dockerfile, and which names this machine lacks. It never prints a value |
+| fakes      | which tools have no fake in `ratel.fakes.json` (the smoke check simulates every tool)          |
+| traces     | that the agent has a tracer, so runs link to a trace                                           |
+
+Then, unless `--no-run`, it builds and starts the image and runs `input.example` with every tool
+simulated, as Ratel does for each version. It builds for `--platform`, by default `linux/amd64` like
+`ratel push`, so it checks the image that a push sends. It prints the reply, and reports the error
+of a failed run, a run longer than `run.timeoutSeconds`, and each tool call that failed
+(`no_fake`, `no_fixture`). In the reply, an error or the logs (`--json`), the value of a declared
+secret shows as its name, e.g. `[ANTHROPIC_API_KEY]`. It exits 0 when
+nothing fails (warnings allowed), 1 on a failure, 2 on a wrong `ratel.yaml` and 4 without Docker.
+
 ## `ratel run --local`
 
 ```
