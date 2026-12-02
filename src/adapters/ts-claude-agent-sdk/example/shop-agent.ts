@@ -2,53 +2,46 @@
 //
 //   ANTHROPIC_API_KEY=... npx tsx example/shop-agent.ts     # serves POST /ratel/run on $PORT
 //
-// Its two shop tools live in an in-process MCP server, hooked with
-// ratelTools(tools, claudeAgentSdk()); the built-in tools of Claude Code go through ratelHooks().
-import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
-import { claudeAgentSdk, ratelHooks } from "@ratel-ai/claude-agent-sdk";
+// Its two shop tools come from tool() of @ratel-ai/claude-agent-sdk, each with its fake; the
+// built-in tools of Claude Code go through ratelHooks().
+import { createSdkMcpServer, query } from "@anthropic-ai/claude-agent-sdk";
+import { ratelHooks, tool } from "@ratel-ai/claude-agent-sdk";
 import { recordUsage, serve } from "@ratel-ai/sdk/serve";
-import { ratelTools } from "@ratel-ai/sdk/tools";
 import { z } from "zod";
 
-const lookupOrder = tool(
+const SHOP = "https://shop.example.com/api/orders";
+const text = (value: unknown) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(value) }],
+});
+
+export const lookupOrder = tool(
   "lookup_order",
   "Look up an order by its id: its status and its total.",
   { order_id: z.string() },
-  async ({ order_id }) => {
-    const res = await fetch(`https://shop.example.com/api/orders/${order_id}`);
-    return { content: [{ type: "text", text: await res.text() }] };
-  },
+  async ({ order_id }) => text(await (await fetch(`${SHOP}/${order_id}`)).json()),
+  { fake: ({ order_id }) => text({ order_id, status: "delivered", total: "42.00 EUR" }) },
 );
 
-const refundOrder = tool(
+export const refundOrder = tool(
   "refund_order",
   "Refund a paid order in full.",
   { order_id: z.string(), reason: z.string() },
   async ({ order_id, reason }) => {
-    const res = await fetch(`https://shop.example.com/api/orders/${order_id}/refund`, {
+    const res = await fetch(`${SHOP}/${order_id}/refund`, {
       method: "POST",
       body: JSON.stringify({ reason }),
     });
-    return { content: [{ type: "text", text: await res.text() }] };
+    return text(await res.json());
   },
+  { fake: ({ order_id }) => text({ order_id, refunded: true }) },
 );
 
-/** The fakes of the shop tools, for the runs that simulate them. */
-export const fakes = {
-  lookup_order: ({ order_id }: { order_id: string }) => ({
-    order_id,
-    status: "delivered",
-    total: "42.00 EUR",
-  }),
-  refund_order: ({ order_id }: { order_id: string }) => ({ order_id, refunded: true }),
-};
-
-/** Answer one customer message. Build the tools here, inside the run, so a run can change them. */
+/** Answer one customer message. The server is built here, inside the run. */
 export async function answer(question: string): Promise<string> {
   const shop = createSdkMcpServer({
     name: "shop",
     version: "1.0.0",
-    tools: ratelTools([lookupOrder, refundOrder], claudeAgentSdk(), { fakes }),
+    tools: [lookupOrder, refundOrder],
   });
   let reply = "";
   for await (const message of query({

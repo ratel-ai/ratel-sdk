@@ -1,8 +1,8 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { declaredTools, ratelTools, type ToolsHookOptions } from "@ratel-ai/sdk/tools";
-import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { claudeAgentSdk, type ToolInput, type ToolOutput } from "./index.js";
+import { claudeAgentSdk } from "./index.js";
 import { closeAll, runOnce } from "./test-support/run.js";
 
 const realRefund = vi.fn(async ({ order_id }: { order_id: string }) => ({
@@ -130,12 +130,6 @@ describe("ratelTools(tools, claudeAgentSdk())", () => {
     const [original] = tools();
     const result = await claudeAgentSdk().execute?.(original as never, { order_id: "9" });
     expect(result).toEqual({ content: [{ type: "text", text: "order 9 refunded for real" }] });
-  });
-
-  it("types a fake from the tool's own input and output", () => {
-    const refund = tool("refund_order", "Refunds an order.", { order_id: z.string() }, realRefund);
-    expectTypeOf<ToolInput<typeof refund>>().toEqualTypeOf<{ order_id: string }>();
-    expectTypeOf<ToolOutput<typeof refund>>().toHaveProperty("content");
   });
 
   it("gives createSdkMcpServer tools it accepts", () => {
