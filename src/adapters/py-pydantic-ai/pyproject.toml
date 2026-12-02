@@ -62,12 +62,6 @@ python_version = "3.10"
 strict = true
 warn_unused_ignores = true
 
-# The example calls the core as `ratel_tools(tools, pydantic_ai, ...)`, the entry of ratel-sdk #61.
-# Remove this override once #61 lands: the older core takes the adapter as `mapping=`.
-[[tool.mypy.overrides]]
-module = ["examples.support_agent"]
-disable_error_code = ["misc", "arg-type"]
-
 [[tool.mypy.overrides]]
 module = ["ratel_ai._native"]
 ignore_missing_imports = true

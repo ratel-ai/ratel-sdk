@@ -20,10 +20,10 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from ratel_ai.serve import RunArgs, ServeHandle, _clear_declared_tools, declared_tools, start_server
+from ratel_ai.tools import ratel_tools
 
 import ratel_pydantic_ai
 from ratel_pydantic_ai import PydanticAITools, pydantic_ai
-from tests._core import hook
 
 calls: list[dict[str, Any]] = []
 seen_descriptions: list[dict[str, str | None]] = []
@@ -83,7 +83,7 @@ def agent_for(tool_name: str, args: dict[str, Any]) -> Callable[[RunArgs], Any]:
     """A sandbox run that builds the agent inside the run, as the lift recipe says."""
 
     async def run(_: RunArgs) -> Any:
-        tools = hook([refund_order, lookup_order, cancel_order], fakes=FAKES)
+        tools = ratel_tools([refund_order, lookup_order, cancel_order], pydantic_ai, fakes=FAKES)
         agent = Agent(scripted(tool_name, args), tools=tools, deps_type=str)
         result = await agent.run("help with my order", deps="acme")
         return json.loads(result.output)
@@ -137,7 +137,7 @@ def post(base: str, tools: dict[str, Any], **extra: Any) -> tuple[int, dict[str,
 
 
 async def test_outside_a_run_the_tools_run_as_before_with_their_context() -> None:
-    tools = hook([refund_order, lookup_order, cancel_order])
+    tools = ratel_tools([refund_order, lookup_order, cancel_order], pydantic_ai)
     agent = Agent(scripted("refund_order", {"order_id": "42"}), tools=tools, deps_type=str)
     result = await agent.run("refund 42", deps="acme")
     assert json.loads(result.output) == {"order_id": "42", "status": "refunded for real"}
@@ -145,7 +145,7 @@ async def test_outside_a_run_the_tools_run_as_before_with_their_context() -> Non
 
 
 def test_returns_the_shape_it_got() -> None:
-    hooked = hook([refund_order, cancel_order, "not a tool"])
+    hooked = ratel_tools([refund_order, cancel_order, "not a tool"], pydantic_ai)
     assert isinstance(hooked, list)
     assert callable(hooked[0]) and not isinstance(hooked[0], Tool)
     assert hooked[0] is not refund_order
@@ -153,12 +153,12 @@ def test_returns_the_shape_it_got() -> None:
     assert isinstance(hooked[1], Tool) and hooked[1] is not cancel_order
     assert hooked[1].name == "cancel_order"
     assert hooked[2] == "not a tool"
-    assert list(hook({"lookup_order": lookup_order})) == ["lookup_order"]
+    assert list(ratel_tools({"lookup_order": lookup_order}, pydantic_ai)) == ["lookup_order"]
 
 
 def test_a_key_that_is_not_the_name_of_its_tool_is_refused() -> None:
     with pytest.raises(ValueError, match="name the model sees"):
-        hook({"find": lookup_order})
+        ratel_tools({"find": lookup_order}, pydantic_ai)
 
 
 def test_the_hooked_tools_show_the_model_the_same_definitions() -> None:
@@ -170,11 +170,11 @@ def test_the_hooked_tools_show_the_model_the_same_definitions() -> None:
         ]
 
     plain = [refund_order, lookup_order, cancel_order]
-    assert definitions(hook(plain)) == definitions(plain)
+    assert definitions(ratel_tools(plain, pydantic_ai)) == definitions(plain)
 
 
 def test_declares_the_definitions_the_model_sees() -> None:
-    hook([refund_order, lookup_order, cancel_order])
+    ratel_tools([refund_order, lookup_order, cancel_order], pydantic_ai)
     declared = {d["name"]: d for d in declared_tools()}
     assert set(declared) == {"refund_order", "lookup_order", "cancel_order"}
     refund = declared["refund_order"]
@@ -187,7 +187,7 @@ def test_declares_the_definitions_the_model_sees() -> None:
 
 
 def test_declares_nothing_with_declare_false() -> None:
-    hook([refund_order], declare=False)
+    ratel_tools([refund_order], pydantic_ai, declare=False)
     assert declared_tools() == []
 
 
@@ -237,7 +237,7 @@ def test_simulated_with_no_fake_fails_with_no_fake(start: Callable[..., str]) ->
     async def run(_: RunArgs) -> Any:
         agent = Agent(
             scripted("refund_order", {"order_id": "42"}),
-            tools=hook([refund_order]),
+            tools=ratel_tools([refund_order], pydantic_ai),
             deps_type=str,
         )
         return (await agent.run("refund 42", deps="acme")).output
@@ -316,7 +316,7 @@ def test_the_model_sees_the_description_that_the_run_sets(
 
 def test_test_model_calls_every_tool_in_simulated_mode(start: Callable[..., str]) -> None:
     async def run(_: RunArgs) -> Any:
-        tools = hook([refund_order, lookup_order, cancel_order], fakes=FAKES)
+        tools = ratel_tools([refund_order, lookup_order, cancel_order], pydantic_ai, fakes=FAKES)
         agent = Agent(TestModel(), tools=tools, deps_type=str)
         return (await agent.run("help", deps="acme")).output
 

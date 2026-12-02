@@ -27,10 +27,10 @@ import dataclasses
 import functools
 import inspect
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from pydantic_ai import Tool
-from ratel_ai.tools import Modes, ToolFacts
+from ratel_ai.tools import Modes, ToolFacts, ToolsAdapter
 
 __all__ = ["PydanticAITools", "pydantic_ai"]
 
@@ -80,8 +80,11 @@ class PydanticAITools:
         return described
 
 
-#: The mapping to pass to `ratel_ai.tools.ratel_tools`: `ratel_tools(tools, pydantic_ai)`.
-pydantic_ai = PydanticAITools()
+#: The adapter to pass to `ratel_ai.tools.ratel_tools`: `ratel_tools(tools, pydantic_ai)`.
+#: It has no `execute`, so it does not take `discovery=`. The core reads `describe` and `execute`
+#: only when it needs them, and its `ToolsAdapter` protocol lists both: the cast says that this
+#: adapter is one.
+pydantic_ai: ToolsAdapter[Any] = cast("ToolsAdapter[Any]", PydanticAITools())
 
 
 def _with_modes(function: Callable[..., Any], takes_ctx: bool, modes: Modes) -> Callable[..., Any]:
