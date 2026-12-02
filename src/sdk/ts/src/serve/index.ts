@@ -32,6 +32,7 @@ export {
   currentRun,
   declareRunTools,
   type RunInfo,
+  recordToolCall,
   recordUsage,
   useRunFakes,
 } from "./scope.js";
@@ -45,3 +46,11 @@ export {
 } from "./serve.js";
 export { type SimulateOptions, simulate } from "./simulate.js";
 export { ToolCallError, type ToolCallInfo, type ToolHandlers, tool } from "./tool.js";
+export {
+  type ExecutableTool,
+  type Fake,
+  type Fakes,
+  type InputOf,
+  type ToolModesOptions,
+  withToolModes,
+} from "./tools.js";

@@ -4,11 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   currentRun,
   type RunRequest,
+  recordToolCall,
   recordUsage,
   type ServeHandle,
   serve,
   tool,
   validateRunRequest,
+  withToolModes,
 } from "./index.js";
 
 const handles: ServeHandle[] = [];
@@ -69,7 +71,11 @@ describe("serve", () => {
     );
     const base = await start(run);
     const tools = { lookup_order: { mode: "live" as const } };
-    const { status, body } = await post(base, request({ params: { tone: "dry" }, tools }));
+    const fixtures = [{ tool: "lookup_order", args: { id: "A" }, result: 1 }];
+    const { status, body } = await post(
+      base,
+      request({ params: { tone: "dry" }, tools, fixtures }),
+    );
 
     expect(status).toBe(200);
     expect(body).toEqual({ output: { echo: { message: "hi" }, tone: "dry" }, toolCalls: [] });
@@ -78,6 +84,7 @@ describe("serve", () => {
         input: { message: "hi" },
         params: { tone: "dry" },
         tools,
+        fixtures,
         runId: "run_1",
       }),
     );
@@ -101,6 +108,36 @@ describe("serve", () => {
     });
     const { body } = await post(base, request());
     expect(body.usage).toEqual({ inputTokens: 15, outputTokens: 3, costUsd: 0.01 });
+  });
+
+  it("adds the tool calls that an adapter records, after the calls of tool()", async () => {
+    const lookup = tool("lookup", { execute: () => "x", fake: () => "faked" });
+    const base = await start(async () => {
+      await lookup({ id: 1 });
+      recordToolCall({ name: "search", args: { q: "lamp" }, mode: "recorded", result: [1] });
+      recordToolCall({
+        name: "refund",
+        args: { id: 2 },
+        mode: "simulated",
+        error: { code: "no_fake", message: "no fake" },
+      });
+      return "done";
+    });
+    const { body } = await post(base, request());
+    expect(body.toolCalls).toEqual([
+      { name: "lookup", args: { id: 1 }, mode: "simulated", result: "faked" },
+      { name: "search", args: { q: "lamp" }, mode: "recorded", result: [1] },
+      {
+        name: "refund",
+        args: { id: 2 },
+        mode: "simulated",
+        error: { code: "no_fake", message: "no fake" },
+      },
+    ]);
+  });
+
+  it("ignores a recorded tool call outside a run", () => {
+    expect(() => recordToolCall({ name: "x", args: {}, mode: "live", result: 1 })).not.toThrow();
   });
 
   it("refuses an invalid request with 400 and the error shape", async () => {
@@ -334,5 +371,55 @@ describe("the serve subpath", () => {
     });
     await expect(import("./index.js")).resolves.toBeDefined();
     vi.doUnmock("../../native/index.cjs");
+  });
+});
+
+describe("withToolModes", () => {
+  class FrameworkTool {
+    constructor(
+      readonly id: string,
+      readonly execute: (input: { id: string }, context: { user: string }) => Promise<unknown>,
+    ) {}
+    describe() {
+      return `tool ${this.id}`;
+    }
+  }
+
+  it("keeps the class of each tool and passes the context to execute", async () => {
+    const seen: unknown[] = [];
+    const tools = {
+      refund: new FrameworkTool("refund", async (input, context) => {
+        seen.push([input, context]);
+        return { refunded: input.id };
+      }),
+    };
+    const wrapped = withToolModes(tools);
+    expect(wrapped.refund).toBeInstanceOf(FrameworkTool);
+    expect(wrapped.refund.describe()).toBe("tool refund");
+    expect(await wrapped.refund.execute({ id: "A" }, { user: "u" })).toEqual({ refunded: "A" });
+    expect(seen).toEqual([[{ id: "A" }, { user: "u" }]]);
+  });
+
+  it("answers a simulated tool from its fake inside a run, and records the call", async () => {
+    let ran = 0;
+    const tools = {
+      refund: new FrameworkTool("refund", async () => {
+        ran++;
+        return "real";
+      }),
+    };
+    const wrapped = withToolModes(tools, { fakes: { refund: ({ id }) => `fake ${id}` } });
+    const base = await start(async () => wrapped.refund.execute({ id: "B" }, { user: "u" }));
+    const { body } = await post(base, request({ tools: { refund: { mode: "simulated" } } }));
+    expect(ran).toBe(0);
+    expect(body.output).toBe("fake B");
+    expect(body.toolCalls).toEqual([
+      { name: "refund", args: { id: "B" }, mode: "simulated", result: "fake B" },
+    ]);
+  });
+
+  it("leaves a tool with no execute as it is", () => {
+    const passive = { description: "client side" };
+    expect(withToolModes({ passive }).passive).toBe(passive);
   });
 });
