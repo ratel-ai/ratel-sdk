@@ -17,6 +17,8 @@ export interface RunOptions {
   tools: string[];
   fixtures?: string;
   version?: string;
+  /** The platform of the build (`docker build --platform`). Default: the platform of Docker. */
+  platform?: string;
 }
 
 interface ErrorBody {
@@ -48,6 +50,7 @@ export async function runLocal(options: RunOptions, io: CommandIo): Promise<Loca
   await checkDocker(io.docker);
   const image = await resolveImage(io.docker, loaded, {
     image: options.image,
+    ...(options.platform ? { platform: options.platform } : {}),
     progress: io.progress,
   });
   const started = Date.now();
