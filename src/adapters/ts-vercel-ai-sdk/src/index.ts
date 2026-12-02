@@ -13,4 +13,4 @@
  */
 
 export { type AiSdkExt, type AiSdkOptions, aiSdk } from "./aisdk.js";
-export { type AiSdkTyping, type ToolWithFake, tool } from "./tools-hook.js";
+export type { AiSdkTyping } from "./tools-hook.js";

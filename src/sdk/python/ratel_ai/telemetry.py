@@ -179,18 +179,23 @@ def record_catalog_definitions(
     _emit_catalog_definitions(kind, definitions, emitted_hashes, use_definition_overrides)
 
 
-def record_declared_tool_definitions(
-    definitions: Sequence[Any], emitted_hashes: dict[str, str]
-) -> None:
-    """Declare the tools of the tools hook (`ratel_ai.tools`) as catalog definition events.
+#: The attribute that names the agent of a catalog definition (OpenTelemetry GenAI).
+GEN_AI_AGENT_NAME = "gen_ai.agent.name"
 
-    The same `ratel.catalog.definition` events that a catalog emits. Unlike
-    `record_catalog_definitions`, it needs no opt-in and ignores the content-capture
-    switch: a tool definition is code, not conversation.
+
+def record_agent_catalog_definitions(agent: str, definitions: Sequence[Any]) -> bool:
+    """Send the catalog of one agent (`ratel_ai.tools`) as catalog definition events.
+
+    The same `ratel.catalog.definition` events that a catalog emits, each with
+    `gen_ai.agent.name`. Unlike `record_catalog_definitions`, it needs no opt-in and ignores the
+    content-capture switch: a tool definition is code, not conversation. It sends every
+    definition: the caller sends a catalog only when its hash changed. Returns False, sending
+    nothing, while telemetry is not set up.
     """
     if not _ENABLED:
-        return
-    _emit_catalog_definitions("tool", definitions, emitted_hashes, False)
+        return False
+    _emit_catalog_definitions("tool", definitions, {}, False, {GEN_AI_AGENT_NAME: agent})
+    return True
 
 
 def _emit_catalog_definitions(
@@ -198,6 +203,7 @@ def _emit_catalog_definitions(
     definitions: Sequence[Any],
     emitted_hashes: dict[str, str],
     use_definition_overrides: bool,
+    extra_attributes: dict[str, Any] | None = None,
 ) -> None:
     for definition in definitions:
         tags = list(getattr(definition, "tags", []))
@@ -255,6 +261,8 @@ def _emit_catalog_definitions(
                 attributes[RATEL_CATALOG_SCHEMA_OMITTED] = True
         if use_definition_overrides:
             attributes[RATEL_CATALOG_USE_DEFINITION_OVERRIDES] = True
+        if extra_attributes:
+            attributes.update(extra_attributes)
         _logger().emit(event_name=RATEL_CATALOG_DEFINITION, attributes=attributes)
         emitted_hashes[definition.id] = dedupe_hash
 
@@ -452,9 +460,7 @@ async def trace_execute_tool(
     No-op pass-through when telemetry is disabled.
     """
     if not _ENABLED:
-        return await run(
-            _event_projection(invocation_id=new_runtime_event_id(), turn_id=turn_id)
-        )
+        return await run(_event_projection(invocation_id=new_runtime_event_id(), turn_id=turn_id))
     with _tracer().start_as_current_span(
         f"{EXECUTE_TOOL} {tool_id}", kind=SpanKind.INTERNAL
     ) as span:

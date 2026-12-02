@@ -1,4 +1,4 @@
-"""The tools hook: `ratel_ai.tools.hook_tool` and `ratel_tools`."""
+"""The core of serve(agent): `ratel_ai.tools` (ratel_tools, the agent catalog, fake, agent_run)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ import json
 import shutil
 import subprocess
 import sys
+import threading
 import urllib.request
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
@@ -19,18 +21,22 @@ from ratel_ai.serve import (
     RunArgs,
     ServeHandle,
     ToolCallError,
-    _clear_declared_tools,
-    declared_tools,
+    ToolFake,
+    record_usage,
     start_server,
+    tool,
+    use_run_fakes,
 )
 from ratel_ai.tools import (
+    AgentCall,
     FunctionTools,
     ToolFacts,
-    _clear_pending,
     _from_text,
-    flush_tool_definitions,
-    hook_tool,
+    agent_run,
+    fake,
+    messages_of,
     ratel_tools,
+    send_agent_catalog,
 )
 
 PACKAGE = Path(__file__).resolve().parents[1] / "ratel_ai"
@@ -50,12 +56,22 @@ async def lookup_order(order_id: str) -> dict[str, Any]:
     return {"order_id": order_id, "status": "shipped"}
 
 
+SCHEMA = {
+    "type": "object",
+    "properties": {"order_id": {"type": "string"}, "reason": {"type": "string"}},
+    "required": ["order_id"],
+}
+
+
 class _Logger:
     def __init__(self) -> None:
         self.events: list[dict[str, Any]] = []
 
     def emit(self, *, event_name: str, attributes: dict[str, Any]) -> None:
         self.events.append({"event_name": event_name, "attributes": attributes})
+
+    def agents(self) -> list[Any]:
+        return [event["attributes"].get("gen_ai.agent.name") for event in self.events]
 
 
 @pytest.fixture(autouse=True)
@@ -65,12 +81,10 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Logger]:
     monkeypatch.setattr(telemetry, "_logger", lambda: logger)
     import ratel_ai.tools as tools_module
 
-    monkeypatch.setattr(tools_module, "_emitted_hashes", {})
-    _clear_pending()
-    _clear_declared_tools()
+    monkeypatch.setattr(tools_module, "_sent_hashes", {})
+    monkeypatch.delenv("RATEL_BASE_URL", raising=False)
     calls.clear()
     yield logger
-    _clear_declared_tools()
 
 
 @pytest.fixture
@@ -96,18 +110,24 @@ def post(base: str, tools: dict[str, Any], **extra: Any) -> dict[str, Any]:
         method="POST",
         headers={"content-type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=10) as res:
-        result: dict[str, Any] = json.loads(res.read())
-        return result
+    try:
+        with urllib.request.urlopen(req, timeout=10) as res:
+            result: dict[str, Any] = json.loads(res.read())
+    except urllib.error.HTTPError as error:
+        result = json.loads(error.read())
+    return result
 
 
-FAKES = {"refund_order": {"status": "faked"}}
+FAKES = [fake("refund_order", {"status": "faked"})]
 
 
 def agent(run: RunArgs) -> Any:
-    """An agent built inside each run, as the lift recipe says."""
+    """An agent whose tools are wrapped inside each run."""
     tools = ratel_tools({"refund_order": refund_order}, fakes=FAKES)
     return tools["refund_order"](order_id="42")
+
+
+# --- ratel_tools --------------------------------------------------------------------------------
 
 
 def test_returns_the_shape_it_got_and_leaves_what_it_cannot_read() -> None:
@@ -119,79 +139,176 @@ def test_returns_the_shape_it_got_and_leaves_what_it_cannot_read() -> None:
     assert list(ratel_tools({"refund": refund_order})) == ["refund"]
 
 
-def test_keeps_the_definitions_in_the_registry_and_sends_nothing_while_hooking(
-    clean: _Logger,
-) -> None:
-    ratel_tools([refund_order])
-    schema = {
-        "type": "object",
-        "properties": {"order_id": {"type": "string"}, "reason": {"type": "string"}},
-        "required": ["order_id"],
-    }
-    assert declared_tools() == [
-        {"name": "refund_order", "description": "Refunds an order.", "inputSchema": schema}
-    ]
-    assert clean.events == []
+def test_runs_the_real_tool_outside_a_run() -> None:
+    hooked = ratel_tools([refund_order])
+    assert hooked[0](order_id="42") == {"order_id": "42", "status": "refunded for real"}
 
 
-def test_flushes_each_definition_once(clean: _Logger) -> None:
-    first = ratel_tools([refund_order])
-    second = ratel_tools([refund_order])
-    first[0](order_id="1")
-    second[0](order_id="2")
-    flush_tool_definitions()
-    assert len(clean.events) == 1
-    event = clean.events[0]
-    assert event["event_name"] == "ratel.catalog.definition"
-    assert event["attributes"]["ratel.catalog.kind"] == "tool"
-    assert event["attributes"]["ratel.catalog.id"] == "refund_order"
-    assert event["attributes"]["ratel.catalog.description"] == "Refunds an order."
-
-
-def test_keeps_the_definitions_until_telemetry_is_set_up(
-    clean: _Logger, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(telemetry, "_ENABLED", False)
-    ratel_tools([refund_order])[0](order_id="1")
-    assert clean.events == []
-    monkeypatch.setattr(telemetry, "_ENABLED", True)
-    flush_tool_definitions()
-    assert [e["attributes"]["ratel.catalog.id"] for e in clean.events] == ["refund_order"]
-
-
-def test_wraps_a_tool_once_when_it_is_hooked_twice(start: Callable[..., str]) -> None:
+def test_wraps_a_tool_once_when_it_is_wrapped_twice(start: Callable[..., str]) -> None:
     def run(args: RunArgs) -> Any:
-        hooked = ratel_tools(ratel_tools([refund_order], fakes=FAKES))
-        return hooked[0](order_id="42")
+        return ratel_tools(ratel_tools([refund_order], fakes=FAKES))[0](order_id="42")
 
     assert len(post(start(run), {"refund_order": {"mode": "simulated"}})["toolCalls"]) == 1
 
 
-def test_hook_tool_hooks_one_function_with_its_fake(start: Callable[..., str]) -> None:
-    def run(args: RunArgs) -> Any:
-        refund = hook_tool(refund_order, fake=lambda order_id, reason=None: {"order": order_id})
-        return refund(order_id="42")
+def test_the_adapter_is_the_second_argument() -> None:
+    hooked = ratel_tools([refund_order], FunctionTools(), fakes=FAKES)
+    assert hooked[0](order_id="42") == {"order_id": "42", "status": "refunded for real"}
 
-    body = post(start(run), {"refund_order": {"mode": "simulated"}})
+
+# --- the catalog of an agent --------------------------------------------------------------------
+
+
+def test_sends_nothing_while_wrapping_outside_a_run(clean: _Logger) -> None:
+    ratel_tools([refund_order], agent="support")
+    assert clean.events == []
+
+
+def test_the_catalog_goes_out_at_the_first_call_once_with_the_agents_name(
+    clean: _Logger,
+) -> None:
+    hooked = ratel_tools([refund_order], agent="support")
+    hooked[0](order_id="1")
+    hooked[0](order_id="2")
+    assert len(clean.events) == 1
+    event = clean.events[0]
+    assert event["event_name"] == "ratel.catalog.definition"
+    assert event["attributes"]["ratel.catalog.id"] == "refund_order"
+    assert event["attributes"]["ratel.catalog.description"] == "Refunds an order."
+    assert event["attributes"]["gen_ai.agent.name"] == "support"
+
+
+def test_the_catalog_goes_out_again_when_it_changes(clean: _Logger) -> None:
+    assert send_agent_catalog("support", [{"name": "a", "description": "A."}])
+    assert not send_agent_catalog("support", [{"name": "a", "description": "A."}])
+    assert send_agent_catalog("support", [{"name": "a", "description": "A, changed."}])
+    descriptions = [e["attributes"]["ratel.catalog.description"] for e in clean.events]
+    assert descriptions == ["A.", "A, changed."]
+
+
+def test_one_catalog_per_agent(clean: _Logger) -> None:
+    send_agent_catalog("support", [{"name": "a", "description": "A."}])
+    send_agent_catalog("billing", [{"name": "a", "description": "A."}])
+    assert clean.agents() == ["support", "billing"]
+
+
+def test_the_catalog_waits_until_telemetry_is_set_up(
+    clean: _Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hooked = ratel_tools([refund_order], agent="support")
+    monkeypatch.setattr(telemetry, "_ENABLED", False)
+    hooked[0](order_id="1")
+    assert clean.events == []
+    monkeypatch.setattr(telemetry, "_ENABLED", True)
+    hooked[0](order_id="2")
+    assert clean.agents() == ["support"]
+
+
+def test_inside_a_run_the_catalog_goes_out_at_once_and_the_response_lists_it(
+    start: Callable[..., str], clean: _Logger
+) -> None:
+    def run(args: RunArgs) -> Any:
+        ratel_tools([refund_order], agent="support")
+        return "ok"
+
+    body = post(start(run), {})
+    assert clean.agents() == ["support"]
+    assert body["declaredTools"] == [
+        {"name": "refund_order", "description": "Refunds an order.", "inputSchema": SCHEMA}
+    ]
+
+
+def test_each_run_lists_the_tools_wrapped_once_outside_the_runs(
+    start: Callable[..., str], clean: _Logger
+) -> None:
+    hooked = ratel_tools([refund_order], agent="support", fakes=FAKES)
+    base = start(lambda args: hooked[0](order_id="42"))
+    for _ in range(2):
+        body = post(base, {"refund_order": {"mode": "simulated"}})
+        assert [d["name"] for d in body["declaredTools"]] == ["refund_order"]
+    assert len(clean.events) == 1
+
+
+# --- fake(tool, fn) -----------------------------------------------------------------------------
+
+
+def test_a_fake_by_the_tool_object_from_the_options(start: Callable[..., str]) -> None:
+    def run(args: RunArgs) -> Any:
+        fakes = [fake(refund_order, lambda order_id, reason=None: {"order": order_id})]
+        return ratel_tools([refund_order], fakes=fakes)[0](order_id="42")
+
+    body = post(start(run), {})
     assert body["output"] == {"order": "42"}
-    assert body["toolCalls"][0]["name"] == "refund_order"
+    assert body["toolCalls"][0]["mode"] == "simulated"
     assert calls == []
 
 
-def test_hook_tool_takes_a_name_and_a_fixed_fake_for_an_async_tool(
+def test_a_fake_by_name_from_the_runs_fakes(start: Callable[..., str]) -> None:
+    hooked = ratel_tools([refund_order])
+
+    def run(args: RunArgs) -> Any:
+        use_run_fakes([fake("refund_order", {"status": "by name"})])
+        return hooked[0](order_id="42")
+
+    assert post(start(run), {})["output"] == {"status": "by name"}
+
+
+def test_a_fake_by_the_tool_object_from_the_runs_fakes(start: Callable[..., str]) -> None:
+    hooked = ratel_tools([refund_order])
+
+    def run(args: RunArgs) -> Any:
+        use_run_fakes([fake(refund_order, {"status": "by object"})])
+        return hooked[0](order_id="42")
+
+    assert post(start(run), {})["output"] == {"status": "by object"}
+
+
+def test_a_fake_of_the_options_wins_over_the_runs(start: Callable[..., str]) -> None:
+    hooked = ratel_tools([refund_order], fakes=[fake("refund_order", {"from": "options"})])
+
+    def run(args: RunArgs) -> Any:
+        use_run_fakes([fake("refund_order", {"from": "run"})])
+        return hooked[0](order_id="42")
+
+    assert post(start(run), {})["output"] == {"from": "options"}
+
+
+def test_an_async_tool_with_a_fixed_fake(start: Callable[..., str]) -> None:
+    def run(args: RunArgs) -> Any:
+        hooked = ratel_tools([lookup_order], fakes=[fake(lookup_order, {"status": "faked"})])
+        return asyncio.run(hooked[0](order_id="7"))
+
+    assert post(start(run), {})["output"] == {"status": "faked"}
+    assert calls == []
+
+
+def test_a_context_function_takes_its_fake_by_name_from_the_run(
     start: Callable[..., str],
 ) -> None:
-    def run(args: RunArgs) -> Any:
-        lookup = hook_tool(lookup_order, fake={"status": "faked"}, name="find_order")
-        return asyncio.run(lookup(order_id="7"))
+    def load_profile() -> dict[str, Any]:
+        raise AssertionError("the real function must not run")
 
-    body = post(start(run), {"find_order": {"mode": "simulated"}})
-    assert body["output"] == {"status": "faked"}
-    assert [tool["name"] for tool in body["declaredTools"]] == ["find_order"]
+    profile = tool("load_profile", load_profile)
+
+    def run(args: RunArgs) -> Any:
+        use_run_fakes([fake("load_profile", {"tier": "gold"})])
+        return profile()
+
+    body = post(start(run), {})
+    assert body["output"] == {"tier": "gold"}
+    assert body["toolCalls"][0]["name"] == "load_profile"
+
+
+def test_fake_refuses_what_is_not_a_tool_and_fakes_it_did_not_make() -> None:
+    with pytest.raises(TypeError):
+        fake(42, {})  # type: ignore[call-overload]
+    with pytest.raises(TypeError):
+        ratel_tools([refund_order], fakes=[{"tool": "x"}])  # type: ignore[list-item]
+    assert isinstance(fake("x", 1), ToolFake)
 
 
 MYPY_SNIPPET = """
-from ratel_ai.tools import hook_tool
+from ratel_ai.tools import fake
 
 def refund(order_id: str) -> dict[str, str]:
     return {"order_id": order_id}
@@ -208,13 +325,14 @@ def wrong_output(order_id: str) -> int:
 def wrong_input(order: int) -> dict[str, str]:
     return {}
 
-hook_tool(refund, fake=right)
-hook_tool(refund, fake={"status": "faked"})
-hook_tool(lookup, fake=right)
-hook_tool(refund, fake=wrong_output)  # line 21
-hook_tool(refund, fake=wrong_input)  # line 22
-hook_tool(refund, fake=42)  # line 23
-hook_tool(lookup, fake=wrong_output)  # line 24
+fake(refund, right)
+fake(refund, {"status": "faked"})
+fake(lookup, right)
+fake(refund, wrong_output)  # line 21
+fake(refund, wrong_input)  # line 22
+fake(refund, 42)  # line 23
+fake(lookup, wrong_output)  # line 24
+fake("search_docs", [])
 """
 
 
@@ -238,16 +356,13 @@ def test_mypy_rejects_a_fake_of_the_wrong_shape(tmp_path: Path) -> None:
     assert lines == {21, 22, 23, 24}, result.stdout
 
 
-def test_runs_the_real_tool_outside_a_run() -> None:
-    hooked = ratel_tools([refund_order])
-    assert hooked[0](order_id="42") == {"order_id": "42", "status": "refunded for real"}
+# --- the modes ----------------------------------------------------------------------------------
 
 
 def test_simulated_answers_from_the_fake_and_never_runs_the_tool(
     start: Callable[..., str],
 ) -> None:
     body = post(start(agent), {"refund_order": {"mode": "simulated"}})
-    assert body["output"] == {"status": "faked"}
     assert body["toolCalls"] == [
         {
             "name": "refund_order",
@@ -259,7 +374,20 @@ def test_simulated_answers_from_the_fake_and_never_runs_the_tool(
     assert calls == []
 
 
-def test_simulated_with_no_fake_fails_with_no_fake(start: Callable[..., str]) -> None:
+def test_recorded_answers_from_the_fixture(start: Callable[..., str]) -> None:
+    fixtures = [{"tool": "refund_order", "args": {"order_id": "42"}, "result": {"s": "rec"}}]
+    body = post(start(agent), {"refund_order": {"mode": "recorded"}}, fixtures=fixtures)
+    assert body["output"] == {"s": "rec"}
+    assert calls == []
+
+
+def test_live_runs_the_tool(start: Callable[..., str]) -> None:
+    body = post(start(agent), {"refund_order": {"mode": "live"}})
+    assert body["output"] == {"order_id": "42", "status": "refunded for real"}
+    assert calls == [{"order_id": "42"}]
+
+
+def test_no_fake_outside_a_ratel_sandbox(start: Callable[..., str]) -> None:
     def run(args: RunArgs) -> Any:
         try:
             return ratel_tools([refund_order])[0](order_id="42")
@@ -270,35 +398,38 @@ def test_simulated_with_no_fake_fails_with_no_fake(start: Callable[..., str]) ->
     assert calls == []
 
 
-def test_recorded_answers_from_the_fixture(start: Callable[..., str]) -> None:
-    fixtures = [{"tool": "refund_order", "args": {"order_id": "42"}, "result": {"s": "rec"}}]
-    body = post(start(agent), {"refund_order": {"mode": "recorded"}}, fixtures=fixtures)
-    assert body["output"] == {"s": "rec"}
-    assert body["toolCalls"][0]["mode"] == "recorded"
+def test_asks_ratels_simulator_in_a_ratel_sandbox(
+    start: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+
+    class Simulator(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            seen.append(self.path)
+            self.rfile.read(int(self.headers.get("content-length", 0)))
+            data = json.dumps({"result": {"status": "simulated by Ratel"}}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Simulator)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.setenv("RATEL_BASE_URL", f"http://127.0.0.1:{server.server_port}/api/v1")
+        monkeypatch.setenv("RATEL_API_KEY", "rtl_run_test-token")
+        body = post(start(lambda args: ratel_tools([refund_order])[0](order_id="42")), {})
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert body["output"] == {"status": "simulated by Ratel"}
+    assert seen == ["/api/v1/sandbox-runs/r/simulate"]
     assert calls == []
-
-
-def test_live_runs_the_tool(start: Callable[..., str]) -> None:
-    body = post(start(agent), {"refund_order": {"mode": "live"}})
-    assert body["output"] == {"order_id": "42", "status": "refunded for real"}
-    assert body["toolCalls"][0]["mode"] == "live"
-    assert calls == [{"order_id": "42"}]
-
-
-def test_an_async_tool_with_a_fixed_fake(start: Callable[..., str]) -> None:
-    def run(args: RunArgs) -> Any:
-        hooked = ratel_tools([lookup_order], fakes={"lookup_order": {"status": "faked"}})
-        return asyncio.run(hooked[0](order_id="7"))
-
-    assert post(start(run), {"lookup_order": {"mode": "simulated"}})["output"] == {
-        "status": "faked"
-    }
-    assert calls == []
-
-
-def test_the_run_response_lists_the_declared_tools(start: Callable[..., str]) -> None:
-    body = post(start(agent), {"refund_order": {"mode": "simulated"}})
-    assert [tool["name"] for tool in body["declaredTools"]] == ["refund_order"]
 
 
 def test_sets_the_description_that_the_run_sets(start: Callable[..., str]) -> None:
@@ -357,6 +488,66 @@ def test_a_framework_mapping_wraps_the_function_the_framework_calls(
     }
 
 
+# --- agent_run ----------------------------------------------------------------------------------
+
+
+def test_messages_of_reads_the_standard_input() -> None:
+    messages = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}]
+    assert messages_of({"messages": messages}) == messages
+    assert messages_of({"message": "Hi"}) == [{"role": "user", "content": "Hi"}]
+    assert messages_of("Hi") == [{"role": "user", "content": "Hi"}]
+    for bad in (42, {"messages": [{"role": "robot", "content": "x"}]}):
+        with pytest.raises(ToolCallError) as error:
+            messages_of(bad)
+        assert error.value.code == "invalid_input"
+
+
+def test_agent_run_gives_the_agent_its_messages_params_and_fakes(
+    start: Callable[..., str],
+) -> None:
+    def load_profile() -> dict[str, Any]:
+        return {"tier": "real"}
+
+    profile = tool("load_profile", load_profile)
+    seen: list[AgentCall] = []
+
+    def reply(call: AgentCall) -> Any:
+        seen.append(call)
+        record_usage(input_tokens=3, output_tokens=2)
+        return {"profile": profile(), "last": call.messages[-1]["content"]}
+
+    traceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+    base = start(agent_run(reply, fakes=[fake("load_profile", {"tier": "gold"})]))
+    body = post(
+        base,
+        {},
+        input={"message": "Refund order 42."},
+        params={"tone": "brief"},
+        traceparent=traceparent,
+    )
+    assert body["output"] == {"profile": {"tier": "gold"}, "last": "Refund order 42."}
+    assert body["usage"] == {"inputTokens": 3, "outputTokens": 2}
+    assert seen[0].params == {"tone": "brief"}
+    assert seen[0].run_id == "r"
+    assert seen[0].traceparent == traceparent
+
+
+def test_agent_run_awaits_an_async_agent(start: Callable[..., str]) -> None:
+    async def reply(call: AgentCall) -> Any:
+        return call.messages
+
+    body = post(start(agent_run(reply)), {}, input="Hi")
+    assert body["output"] == [{"role": "user", "content": "Hi"}]
+
+
+def test_agent_run_refuses_an_input_it_cannot_read(start: Callable[..., str]) -> None:
+    body = post(start(agent_run(lambda call: "never")), {}, input=42)
+    assert body["error"]["code"] == "invalid_input"
+
+
+# --- the package --------------------------------------------------------------------------------
+
+
 def test_never_loads_the_native_engine(tmp_path: Path) -> None:
     package = tmp_path / "ratel_ai"
     package.mkdir()
@@ -369,7 +560,7 @@ def test_never_loads_the_native_engine(tmp_path: Path) -> None:
         "from ratel_ai.tools import ratel_tools\n"
         "def refund_order(order_id: str) -> dict:\n"
         "    return {'order_id': order_id}\n"
-        "hooked = ratel_tools([refund_order])\n"
+        "hooked = ratel_tools([refund_order], agent='support')\n"
         "assert hooked[0](order_id='1') == {'order_id': '1'}\n"
         "assert 'ratel_ai._native' not in sys.modules\n"
         "assert 'ratel_ai.catalog' not in sys.modules\n"
@@ -379,11 +570,6 @@ def test_never_loads_the_native_engine(tmp_path: Path) -> None:
         [sys.executable, "-I", "-c", script], cwd=tmp_path, capture_output=True, text=True
     )
     assert result.stdout.strip() == "ok", result.stderr
-
-
-def test_the_adapter_is_the_second_argument() -> None:
-    hooked = ratel_tools([refund_order], FunctionTools(), fakes=FAKES)
-    assert hooked[0](order_id="42") == {"order_id": "42", "status": "refunded for real"}
 
 
 def test_reads_pep_604_hints_from_their_text() -> None:

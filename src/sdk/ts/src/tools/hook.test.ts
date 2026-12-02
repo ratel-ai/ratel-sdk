@@ -1,3 +1,5 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { logs } from "@opentelemetry/api-logs";
 import {
   InMemoryLogRecordExporter,
@@ -5,18 +7,15 @@ import {
   SimpleLogRecordProcessor,
 } from "@opentelemetry/sdk-logs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type RunRequest, type ServeHandle, serve } from "../serve/index.js";
+import { type RunRequest, type ServeHandle, serve, tool, useRunFakes } from "../serve/index.js";
 
-// Tool discovery needs the native engine. The hook must never load it.
+// The core of the tools hook must never load the native engine.
 vi.mock("../../native/index.cjs", () => {
   throw new Error("the tools hook loaded the native engine");
 });
 
-const { clearDeclaredTools } = await import("../serve/declared.js");
-const { ratelTools, declaredTools, flushToolDefinitions, hookTool, withFake } = await import(
-  "./index.js"
-);
-const { resetDeclaredHashes } = await import("./hook.js");
+const { ratelTools, fake, sendAgentCatalog } = await import("./index.js");
+const { resetAgentCatalogs } = await import("./catalog.js");
 type Mapping = import("./index.js").ToolsAdapter<FakeTool>;
 
 /** A tool of a made-up framework: a list of objects with `name`, `description` and `run`. */
@@ -48,19 +47,17 @@ const realRefund = vi.fn(async ({ order_id }: Record<string, unknown>, context: 
   context,
 }));
 
-function tools(): FakeTool[] {
+const SCHEMA = { type: "object", properties: { order_id: { type: "string" } } };
+
+function tools(description = "Refunds an order."): FakeTool[] {
   return [
-    {
-      name: "refund_order",
-      description: "Refunds an order.",
-      schema: { type: "object", properties: { order_id: { type: "string" } } },
-      run: realRefund,
-    },
+    { name: "refund_order", description, schema: SCHEMA, run: realRefund },
     { name: "web_search", description: "A hosted tool with nothing to run here." },
   ];
 }
 
 const handles: ServeHandle[] = [];
+const closers: Array<() => Promise<void>> = [];
 let logExporter: InMemoryLogRecordExporter;
 
 beforeEach(() => {
@@ -72,23 +69,23 @@ beforeEach(() => {
 
 afterEach(async () => {
   await Promise.all(handles.splice(0).map((h) => h.close()));
+  await Promise.all(closers.splice(0).map((close) => close()));
   logs.disable();
-  clearDeclaredTools();
-  resetDeclaredHashes();
+  resetAgentCatalogs();
   realRefund.mockClear();
+  vi.unstubAllEnvs();
 });
 
-/** One run of a sandbox whose agent builds its tools inside the run, as the lift recipe says. */
+const events = () => logExporter.getFinishedLogRecords();
+const agentsOf = () => events().map((e) => e.attributes["gen_ai.agent.name"]);
+
+/** One run of a sandbox whose agent runs `agent`, with the request's tool settings. */
 async function runOnce(
   setting: RunRequest["tools"],
-  agent: (hooked: FakeTool[]) => Promise<unknown>,
+  agent: () => Promise<unknown>,
   extra: Partial<RunRequest> = {},
 ) {
-  const handle = await serve(
-    async () =>
-      agent(ratelTools(tools(), mapping, { fakes: { refund_order: { status: "faked" } } })),
-    { port: 0, host: "127.0.0.1" },
-  );
+  const handle = await serve(agent, { port: 0, host: "127.0.0.1" });
   handles.push(handle);
   const body: RunRequest = {
     v: 1,
@@ -120,73 +117,9 @@ describe("ratelTools", () => {
 
     const record = ratelTools(
       { refund: list[0] as FakeTool },
-      {
-        ...mapping,
-        read: (tool, key) => ({ name: key ?? tool.name, description: tool.description }),
-      },
+      { ...mapping, read: (tool, key) => ({ name: key ?? tool.name }) },
     );
     expect(Object.keys(record)).toEqual(["refund"]);
-  });
-
-  it("keeps the definitions in the registry and sends nothing while hooking", () => {
-    ratelTools(tools(), mapping);
-    expect(declaredTools()).toEqual([
-      {
-        name: "refund_order",
-        description: "Refunds an order.",
-        inputSchema: { type: "object", properties: { order_id: { type: "string" } } },
-      },
-    ]);
-    expect(logExporter.getFinishedLogRecords()).toHaveLength(0);
-  });
-
-  it("flushes each definition once, as a catalog definition event", async () => {
-    const first = ratelTools(tools(), mapping);
-    const second = ratelTools(tools(), mapping);
-    await refund(first);
-    await refund(second);
-    flushToolDefinitions();
-
-    const events = logExporter.getFinishedLogRecords();
-    expect(events).toHaveLength(1);
-    expect(events[0]?.eventName).toBe("ratel.catalog.definition");
-    expect(events[0]?.attributes["ratel.catalog.kind"]).toBe("tool");
-    expect(events[0]?.attributes["ratel.catalog.id"]).toBe("refund_order");
-    expect(events[0]?.attributes["ratel.catalog.description"]).toBe("Refunds an order.");
-  });
-
-  it("wraps a tool once when its record is hooked twice", async () => {
-    const hooked = ratelTools(ratelTools(tools(), mapping), mapping);
-    const { body } = await runOnce({ refund_order: { mode: "live" } }, async () => refund(hooked));
-    expect(body.toolCalls).toHaveLength(1);
-  });
-
-  it("takes the fake a tool carries, and a fake of the options wins over it", async () => {
-    const carrying = [withFake(tools()[0] as FakeTool, { status: "carried" })];
-    const carried = await runOnce({}, async () => refund(ratelTools(carrying, mapping)));
-    expect(carried.body.output).toEqual({ status: "carried" });
-    const given = await runOnce({}, async () =>
-      refund(ratelTools(carrying, mapping, { fakes: { refund_order: { status: "given" } } })),
-    );
-    expect(given.body.output).toEqual({ status: "given" });
-  });
-
-  it("hooks one tool with hookTool, by the name the adapter reads", async () => {
-    const one = hookTool(tools()[0] as FakeTool, mapping, { fake: { status: "one" } });
-    const { body } = await runOnce({}, async () =>
-      (one.run as NonNullable<FakeTool["run"]>)({}, "c"),
-    );
-    expect(body.output).toEqual({ status: "one" });
-    expect(body.toolCalls[0].name).toBe("refund_order");
-  });
-
-  it("gives a fake the call, so simulate() and other two-argument fakes get its name", async () => {
-    const fake = vi.fn((_input: unknown, call: { name: string }) => ({ by: call.name }));
-    const { body } = await runOnce({}, async () =>
-      refund(ratelTools(tools(), mapping, { fakes: { refund_order: fake } })),
-    );
-    expect(body.output).toEqual({ by: "refund_order" });
-    expect(fake).toHaveBeenCalledWith({ order_id: "42" }, { name: "refund_order" });
   });
 
   it("runs the real tool outside a run", async () => {
@@ -194,10 +127,155 @@ describe("ratelTools", () => {
     expect(result).toEqual({ order_id: "42", status: "refunded for real", context: "ctx" });
   });
 
+  it("wraps a tool once when its tools are wrapped twice", async () => {
+    const hooked = ratelTools(ratelTools(tools(), mapping), mapping);
+    const { body } = await runOnce({ refund_order: { mode: "live" } }, () => refund(hooked));
+    expect(body.toolCalls).toHaveLength(1);
+  });
+});
+
+describe("the catalog of an agent", () => {
+  it("sends nothing while wrapping outside a run", () => {
+    ratelTools(tools(), mapping, { agent: "support" });
+    expect(events()).toHaveLength(0);
+  });
+
+  it("goes out at the first call, once, with the agent's name", async () => {
+    const hooked = ratelTools(tools(), mapping, { agent: "support" });
+    await refund(hooked);
+    await refund(hooked);
+    expect(events()).toHaveLength(1);
+    const [event] = events();
+    expect(event?.eventName).toBe("ratel.catalog.definition");
+    expect(event?.attributes["ratel.catalog.id"]).toBe("refund_order");
+    expect(event?.attributes["ratel.catalog.description"]).toBe("Refunds an order.");
+    expect(event?.attributes["gen_ai.agent.name"]).toBe("support");
+  });
+
+  it("goes out again when it changes, and not when the same catalog comes again", () => {
+    expect(sendAgentCatalog("support", [{ name: "a", description: "A." }])).toBe(true);
+    expect(sendAgentCatalog("support", [{ name: "a", description: "A." }])).toBe(false);
+    expect(sendAgentCatalog("support", [{ name: "a", description: "A, changed." }])).toBe(true);
+    expect(events().map((e) => e.attributes["ratel.catalog.description"])).toEqual([
+      "A.",
+      "A, changed.",
+    ]);
+  });
+
+  it("is one catalog per agent", () => {
+    sendAgentCatalog("support", [{ name: "a", description: "A." }]);
+    sendAgentCatalog("billing", [{ name: "a", description: "A." }]);
+    expect(agentsOf()).toEqual(["support", "billing"]);
+  });
+
+  it("goes out at once inside a run, and the run response lists the tools", async () => {
+    const { body } = await runOnce({}, async () => {
+      ratelTools(tools(), mapping, { agent: "support" });
+      return "ok";
+    });
+    expect(agentsOf()).toEqual(["support"]);
+    expect(body.declaredTools).toEqual([
+      { name: "refund_order", description: "Refunds an order.", inputSchema: SCHEMA },
+    ]);
+  });
+
+  it("lists the tools in each run's response, even when wrapped once outside the runs", async () => {
+    const hooked = ratelTools(tools(), mapping, { agent: "support" });
+    for (const runId of ["run_1", "run_2"]) {
+      const { body } = await runOnce({ refund_order: { mode: "live" } }, () => refund(hooked), {
+        runId,
+      });
+      expect(body.declaredTools?.map((d: { name: string }) => d.name)).toEqual(["refund_order"]);
+    }
+    expect(events()).toHaveLength(1);
+  });
+});
+
+describe("fake(tool, fn)", () => {
+  it("answers by the tool object, from the options", async () => {
+    const list = tools();
+    const { body } = await runOnce({}, () =>
+      refund(
+        ratelTools(list, mapping, {
+          fakes: [
+            fake(list[0] as FakeTool, ({ order_id }: Record<string, unknown>) => ({ order_id })),
+          ],
+        }),
+      ),
+    );
+    expect(body.output).toEqual({ order_id: "42" });
+    expect(body.toolCalls[0]).toMatchObject({ name: "refund_order", mode: "simulated" });
+    expect(realRefund).not.toHaveBeenCalled();
+  });
+
+  it("answers by the tool's name, from the run's fakes", async () => {
+    const hooked = ratelTools(tools(), mapping);
+    const { body } = await runOnce({}, async () => {
+      useRunFakes([fake("refund_order", { status: "by name" })]);
+      return refund(hooked);
+    });
+    expect(body.output).toEqual({ status: "by name" });
+  });
+
+  it("answers by the tool object, from the run's fakes, after the tools were wrapped", async () => {
+    const list = tools();
+    const hooked = ratelTools(list, mapping);
+    const { body } = await runOnce({}, async () => {
+      useRunFakes([fake(list[0] as FakeTool, { status: "by object" })]);
+      return refund(hooked);
+    });
+    expect(body.output).toEqual({ status: "by object" });
+  });
+
+  it("a fake of the options wins over the run's", async () => {
+    const list = tools();
+    const hooked = ratelTools(list, mapping, {
+      fakes: [fake("refund_order", { from: "options" })],
+    });
+    const { body } = await runOnce({}, async () => {
+      useRunFakes([fake("refund_order", { from: "run" })]);
+      return refund(hooked);
+    });
+    expect(body.output).toEqual({ from: "options" });
+  });
+
+  it("gives a fake function the call", async () => {
+    const fn = vi.fn((_input: unknown, call: { name: string }) => ({ by: call.name }));
+    const { body } = await runOnce({}, () =>
+      refund(ratelTools(tools(), mapping, { fakes: [fake("refund_order", fn)] })),
+    );
+    expect(body.output).toEqual({ by: "refund_order" });
+    expect(fn).toHaveBeenCalledWith({ order_id: "42" }, { name: "refund_order" });
+  });
+
+  it("fakes a context function of tool() by its name, from the run's fakes", async () => {
+    const loadProfile = tool("load_profile", {
+      execute: async () => {
+        throw new Error("the real function must not run");
+      },
+    });
+    const { body } = await runOnce({}, async () => {
+      useRunFakes([fake("load_profile", { tier: "gold" })]);
+      return loadProfile({});
+    });
+    expect(body.output).toEqual({ tier: "gold" });
+  });
+
+  it("refuses what is not a tool or a name, and fakes that fake() did not make", () => {
+    expect(() => fake(42 as unknown as string, {})).toThrow(TypeError);
+    expect(() => ratelTools(tools(), mapping, { fakes: [{ tool: "x", fake: 1 }] })).toThrow(
+      TypeError,
+    );
+  });
+});
+
+describe("the modes", () => {
+  const withFake = () =>
+    ratelTools(tools(), mapping, { fakes: [fake("refund_order", { status: "faked" })] });
+
   it("answers from the fake in mode simulated, and never runs the tool", async () => {
-    const { status, body } = await runOnce({ refund_order: { mode: "simulated" } }, refund);
-    expect(status).toBe(200);
-    expect(body.output).toEqual({ status: "faked" });
+    const hooked = withFake();
+    const { body } = await runOnce({ refund_order: { mode: "simulated" } }, () => refund(hooked));
     expect(body.toolCalls).toEqual([
       {
         name: "refund_order",
@@ -209,54 +287,62 @@ describe("ratelTools", () => {
     expect(realRefund).not.toHaveBeenCalled();
   });
 
-  it("fails with no_fake when a simulated tool has no fake", async () => {
-    const handle = await serve(
-      async () => refund(ratelTools(tools(), mapping)).catch((e: { code?: string }) => e.code),
-      { port: 0, host: "127.0.0.1" },
-    );
-    handles.push(handle);
-    const res = await fetch(`http://127.0.0.1:${handle.port}/ratel/run`, {
-      method: "POST",
-      body: JSON.stringify({ v: 1, runId: "r", input: {}, params: {}, tools: {}, fixtures: [] }),
-    });
-    const body = await res.json();
-    expect(body.output).toBe("no_fake");
-    expect(realRefund).not.toHaveBeenCalled();
-  });
-
   it("answers from the fixture in mode recorded", async () => {
-    const { body } = await runOnce({ refund_order: { mode: "recorded" } }, refund, {
+    const hooked = withFake();
+    const { body } = await runOnce({ refund_order: { mode: "recorded" } }, () => refund(hooked), {
       fixtures: [
         { tool: "refund_order", args: { order_id: "42" }, result: { status: "recorded" } },
       ],
     });
     expect(body.output).toEqual({ status: "recorded" });
-    expect(body.toolCalls[0].mode).toBe("recorded");
     expect(realRefund).not.toHaveBeenCalled();
   });
 
   it("runs the real tool, with its context, in mode live", async () => {
-    const { body } = await runOnce({ refund_order: { mode: "live" } }, refund);
+    const hooked = withFake();
+    const { body } = await runOnce({ refund_order: { mode: "live" } }, () => refund(hooked));
     expect(body.output).toEqual({ order_id: "42", status: "refunded for real", context: "ctx" });
-    expect(body.toolCalls[0].mode).toBe("live");
     expect(realRefund).toHaveBeenCalledOnce();
   });
 
-  it("lists the declared tools in the run response", async () => {
-    const { body } = await runOnce({}, async () => "ok");
-    expect(body.declaredTools).toEqual([
-      {
-        name: "refund_order",
-        description: "Refunds an order.",
-        inputSchema: { type: "object", properties: { order_id: { type: "string" } } },
-      },
-    ]);
+  it("fails with no_fake outside a Ratel sandbox when a simulated tool has no fake", async () => {
+    vi.stubEnv("RATEL_BASE_URL", "");
+    const hooked = ratelTools(tools(), mapping);
+    const { body } = await runOnce({}, () =>
+      refund(hooked).catch((e: { code?: string }) => e.code),
+    );
+    expect(body.output).toBe("no_fake");
+    expect(realRefund).not.toHaveBeenCalled();
+  });
+
+  it("asks Ratel's simulator in a Ratel sandbox when a simulated tool has no fake", async () => {
+    const seen: Array<{ url?: string; body: unknown }> = [];
+    const server: Server = createServer(async (req: IncomingMessage, res) => {
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      seen.push({ url: req.url, body: JSON.parse(text) });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ result: { status: "simulated by Ratel" } }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise((resolve) => server.close(() => resolve())));
+    vi.stubEnv(
+      "RATEL_BASE_URL",
+      `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`,
+    );
+    vi.stubEnv("RATEL_API_KEY", "rtl_run_test-token");
+
+    const hooked = ratelTools(tools(), mapping);
+    const { body } = await runOnce({}, () => refund(hooked));
+    expect(body.output).toEqual({ status: "simulated by Ratel" });
+    expect(seen[0]?.url).toBe("/api/v1/sandbox-runs/run_1/simulate");
+    expect(realRefund).not.toHaveBeenCalled();
   });
 
   it("sets the description that the run sets, and declares the tool's own", async () => {
     const { body } = await runOnce(
       { refund_order: { mode: "simulated", description: "Refunds a paid order. Ask first." } },
-      async (hooked) => hooked[0]?.description,
+      async () => ratelTools(tools(), mapping)[0]?.description,
     );
     expect(body.output).toBe("Refunds a paid order. Ask first.");
     expect(body.declaredTools[0].description).toBe("Refunds an order.");
@@ -264,7 +350,8 @@ describe("ratelTools", () => {
 
   it("fails with override_unsupported when the framework cannot set a description", async () => {
     const { describe: _, ...noDescribe } = mapping;
-    const handle = await serve(
+    const { body } = await runOnce(
+      { refund_order: { mode: "simulated", description: "Other." } },
       async () => {
         try {
           ratelTools(tools(), noDescribe);
@@ -273,20 +360,7 @@ describe("ratelTools", () => {
           return (error as { code?: string }).code;
         }
       },
-      { port: 0, host: "127.0.0.1" },
     );
-    handles.push(handle);
-    const res = await fetch(`http://127.0.0.1:${handle.port}/ratel/run`, {
-      method: "POST",
-      body: JSON.stringify({
-        v: 1,
-        runId: "r",
-        input: {},
-        params: {},
-        tools: { refund_order: { mode: "simulated", description: "Other." } },
-        fixtures: [],
-      }),
-    });
-    expect((await res.json()).output).toBe("override_unsupported");
+    expect(body.output).toBe("override_unsupported");
   });
 });

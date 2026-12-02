@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import copy
 import http.client
 import inspect
 import json
@@ -44,13 +45,15 @@ __all__ = [
     "RunInfo",
     "ServeHandle",
     "ToolCallError",
+    "ToolFake",
     "current_run",
-    "declared_tools",
+    "declare_run_tools",
     "record_usage",
     "serve",
     "simulate",
     "start_server",
     "tool",
+    "use_run_fakes",
     "validate_run_request",
 ]
 
@@ -147,6 +150,45 @@ class ServeHandle:
         self._thread.join()
 
 
+@dataclass(frozen=True)
+class ToolFake:
+    """The fake of one tool, for the fakes of a run: see `fake` of `ratel_ai.tools`.
+
+    `tool` is the tool object, or the name of a tool that the code does not hold (an MCP
+    server's, a context function's). `fake` is a function called with the tool's arguments, or a
+    fixed answer.
+    """
+
+    tool: Any
+    fake: Any
+
+
+class _FakeTable:
+    """The fakes of a run, by tool object and by name."""
+
+    def __init__(self, entries: Sequence[ToolFake] = ()) -> None:
+        self._by_name: dict[str, Any] = {}
+        self._by_tool: dict[int, tuple[Any, Any]] = {}
+        for entry in entries:
+            if not isinstance(entry, ToolFake):
+                raise TypeError("ratel: each fake must come from fake()")
+            if isinstance(entry.tool, str):
+                self._by_name[entry.tool] = entry.fake
+            else:
+                # Keyed by identity: tools need not be hashable. The tool is kept alive with it.
+                self._by_tool[id(entry.tool)] = (entry.tool, entry.fake)
+
+    def find(self, name: str, tool: Any = None) -> tuple[Any] | None:
+        """The fake of a tool, as a 1-tuple: by its object first, then by its name."""
+        if tool is not None:
+            kept = self._by_tool.get(id(tool))
+            if kept is not None and kept[0] is tool:
+                return (kept[1],)
+        if name in self._by_name:
+            return (self._by_name[name],)
+        return None
+
+
 @dataclass
 class _RunScope:
     info: RunInfo
@@ -154,6 +196,10 @@ class _RunScope:
     next_fixture: Callable[[str, Any], dict[str, Any] | None]
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: dict[str, float] | None = None
+    #: The tools declared in this run, by name: the run response lists them.
+    declared: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: The fakes of the run: the eval entry gives them (see `use_run_fakes`).
+    fakes: _FakeTable = field(default_factory=_FakeTable)
 
 
 _scope: contextvars.ContextVar[_RunScope | None] = contextvars.ContextVar(
@@ -227,7 +273,8 @@ def tool(name: str, execute: F, fake: Callable[..., Any] | None = None) -> F:
 
     Inside a run of `serve`, the request sets the mode (default `simulated`):
 
-    - `simulated` answers from `fake`. With no `fake`, the call fails with the code `no_fake`.
+    - `simulated` answers from `fake`, else from the run's fake of the same name (see
+      `use_run_fakes`). With neither, the call fails with the code `no_fake`.
     - `recorded` answers from the fixture with the same tool name and normalized arguments. With
       no fixture, the call fails with the code `no_fixture`.
     - `live` runs `execute`.
@@ -306,28 +353,33 @@ def simulate(description: str | None = None, schema: Any = None) -> Callable[...
     return _Simulated(description, schema)
 
 
-# The tools that this process declared through the tools hook (`ratel_ai.tools`), by name. A run
-# response lists them, so a sandbox with no telemetry exporter still declares its tools.
-_declared: dict[str, dict[str, Any]] = {}
-_declared_lock = threading.Lock()
+def use_run_fakes(fakes: Sequence[ToolFake]) -> None:
+    """Give the current run its fakes.
+
+    A tool with no fake of its own answers from them in mode `simulated`, by its object or by
+    its name. Each adapter's `serve` calls it with its `fakes`. Outside a run it does nothing.
+    """
+    scope = _scope.get()
+    if scope is not None:
+        scope.fakes = _FakeTable(fakes)
 
 
-def declared_tools() -> list[dict[str, Any]]:
-    """The definitions that this process declared through the tools hook, sorted by name."""
-    with _declared_lock:
-        return [dict(_declared[name]) for name in sorted(_declared)]
+def declare_run_tools(definitions: Sequence[Mapping[str, Any]]) -> None:
+    """Declare tools in the current run: the run response lists them in `declaredTools`.
+
+    A later definition of the same name wins. Outside a run it does nothing.
+    """
+    scope = _scope.get()
+    if scope is None:
+        return
+    for definition in definitions:
+        scope.declared[definition["name"]] = dict(definition)
 
 
-def _keep_declared_tool(definition: dict[str, Any]) -> None:
-    """Keep the definition of a declared tool. A later definition of the same name wins."""
-    with _declared_lock:
-        _declared[definition["name"]] = dict(definition)
-
-
-def _clear_declared_tools() -> None:
-    """For tests: forget every declared tool."""
-    with _declared_lock:
-        _declared.clear()
+def _run_fake(name: str, tool: Any = None) -> tuple[Any] | None:
+    """The run's fake of a tool, by its object or by its name, as a 1-tuple."""
+    scope = _scope.get()
+    return scope.fakes.find(name, tool) if scope is not None else None
 
 
 def _tool_setting(name: str) -> dict[str, Any] | None:
@@ -554,9 +606,8 @@ class _RunHandler(BaseHTTPRequestHandler):
         except Exception as error:
             return self._send(500, _failure("run_failed", error))
         response: dict[str, Any] = {"output": output, "toolCalls": scope.tool_calls}
-        declared = declared_tools()
-        if declared:
-            response["declaredTools"] = declared
+        if scope.declared:
+            response["declaredTools"] = [scope.declared[name] for name in sorted(scope.declared)]
         if scope.usage:
             response["usage"] = scope.usage
         self._send(200, response)
@@ -804,10 +855,16 @@ def _answer_sync(
     if call.mode == "recorded":
         return call.fixture_result()
     if fake is None:
-        raise call.no_fake()
+        found = call.scope.fakes.find(call.name)
+        if found is None:
+            raise call.no_fake()
+        fake = _as_handler(found[0])
     if isinstance(fake, _Simulated):
         return fake.ask(call)
-    return fake(*args, **kwargs)
+    result = fake(*args, **kwargs)
+    if inspect.isawaitable(result):
+        raise TypeError(f"ratel: the fake of the tool {call.name} must be sync, as the tool")
+    return result
 
 
 async def _answer_async(
@@ -822,11 +879,22 @@ async def _answer_async(
     if call.mode == "recorded":
         return call.fixture_result()
     if fake is None:
-        raise call.no_fake()
+        found = call.scope.fakes.find(call.name)
+        if found is None:
+            raise call.no_fake()
+        fake = _as_handler(found[0])
     if isinstance(fake, _Simulated):
         # The request blocks: it runs on a thread, with the scope of the run.
         return await asyncio.to_thread(contextvars.copy_context().run, fake.ask, call)
-    return await fake(*args, **kwargs)
+    result = fake(*args, **kwargs)
+    return await result if inspect.isawaitable(result) else result
+
+
+def _as_handler(fake: Any) -> Callable[..., Any]:
+    """A fake of the run as a handler: a function or `simulate()` as it is, a value as a copy."""
+    if isinstance(fake, _Simulated) or callable(fake):
+        return cast("Callable[..., Any]", fake)
+    return lambda *args, **kwargs: copy.deepcopy(fake)
 
 
 def _call_args(name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:

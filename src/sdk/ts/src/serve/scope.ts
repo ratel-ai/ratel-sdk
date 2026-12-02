@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { RunRequest, ToolCallRecord, Usage } from "./contract.js";
+import type { DeclaredToolDefinition, RunRequest, ToolCallRecord, Usage } from "./contract.js";
+import { FakeTable, type ToolFake } from "./fakes.js";
 import { fixtureReader } from "./tool-args.js";
 
 /** What the code of a run can read about it: see {@link currentRun}. */
@@ -16,6 +17,10 @@ export interface RunScope {
   readonly tools: RunRequest["tools"];
   readonly nextFixture: ReturnType<typeof fixtureReader>;
   readonly toolCalls: ToolCallRecord[];
+  /** The tools declared in this run, by name: the run response lists them. */
+  readonly declared: Map<string, DeclaredToolDefinition>;
+  /** The fakes of the run: the eval entry gives them (see {@link useRunFakes}). */
+  fakes: FakeTable;
   usage?: Usage;
 }
 
@@ -41,6 +46,26 @@ export function recordUsage(usage: Usage): void {
   scope.usage = sum;
 }
 
+/**
+ * Give the current run its fakes: a tool with no fake of its own answers from them in mode
+ * `simulated`, by its object or by its name. Each adapter's `serve` calls it with its `fakes`.
+ * Outside a run it does nothing.
+ */
+export function useRunFakes(fakes: readonly ToolFake[]): void {
+  const scope = storage.getStore();
+  if (scope) scope.fakes = new FakeTable(fakes);
+}
+
+/**
+ * Declare tools in the current run: the run response lists them in `declaredTools`. A later
+ * definition of the same name wins. Outside a run it does nothing.
+ */
+export function declareRunTools(definitions: readonly DeclaredToolDefinition[]): void {
+  const scope = storage.getStore();
+  if (!scope) return;
+  for (const definition of definitions) scope.declared.set(definition.name, { ...definition });
+}
+
 /** @internal */
 export function activeRun(): RunScope | undefined {
   return storage.getStore();
@@ -56,6 +81,8 @@ export function runInScope<T>(request: RunRequest, fn: () => T): { scope: RunSco
     tools: request.tools,
     nextFixture: fixtureReader(request.fixtures),
     toolCalls: [],
+    declared: new Map(),
+    fakes: new FakeTable(),
   };
   return { scope, result: storage.run(scope, fn) };
 }
