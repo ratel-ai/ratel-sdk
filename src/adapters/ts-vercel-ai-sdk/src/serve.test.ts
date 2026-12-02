@@ -337,6 +337,38 @@ describe("serve(agent) with a function", () => {
     expect(body.usage).toEqual({ inputTokens: 2, outputTokens: 2 });
   });
 
+  it.each([
+    {
+      mode: "recorded",
+      fixtures: [{ tool: "refund_order", args: { order_id: "A100" }, result: { status: "old" } }],
+      result: { status: "old" },
+      real: 0,
+    },
+    {
+      mode: "live",
+      fixtures: [],
+      result: { order_id: "A100", status: "refunded for real" },
+      real: 1,
+    },
+  ])("applies mode $mode to the tools of withRatel", async ({ mode, fixtures, result, real }) => {
+    const model = refundingModel();
+    const tools = withRatel(shopTools(), { agent: `support-fn-${mode}` });
+    const handle = await served(({ messages }) =>
+      generateText({
+        model: model as unknown as LanguageModel,
+        tools,
+        messages,
+        stopWhen: stepCountIs(5),
+      }),
+    );
+    const { body } = await run(handle, { tools: { refund_order: { mode } }, fixtures });
+    expect(body.output).toBe("Done.");
+    expect(body.toolCalls).toEqual([
+      expect.objectContaining({ name: "refund_order", mode, result }),
+    ]);
+    expect(realRefund).toHaveBeenCalledTimes(real);
+  });
+
   it("returns another value as it is", async () => {
     const handle = await served(async () => ({ answer: 42 }));
     const { body } = await run(handle);
