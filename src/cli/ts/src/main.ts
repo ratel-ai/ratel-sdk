@@ -3,6 +3,7 @@ import type { Docker } from "./docker.js";
 import { doctor, doctorReport } from "./doctor.js";
 import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
 import { evalCommand } from "./eval/command.js";
+import { guide, guideExit, guideReport } from "./guide.js";
 import { init, initReport } from "./init.js";
 import { push, pushExit, pushReport } from "./push.js";
 import { failureReport, localExit, remoteExit, runLocal, runRemote, runReport } from "./run.js";
@@ -20,6 +21,7 @@ export interface MainIo {
 
 export const USAGE = `Usage:
   ratel doctor [-f ratel.yaml] [--no-run] [--platform os/arch] [--json]
+  ratel guide evals [--json]
   ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds]
              [--ci] [--json]
   ratel run --local [-f ratel.yaml] [--image ref] [--input json|@file] [--param name=value]...
@@ -45,7 +47,8 @@ Dockerfile and its entry. --ci also writes .github/workflows/ratel.yml (run it f
 repository). It keeps each file that exists, unless --force. --print-prompt prints the setup prompt
 for a coding agent and writes nothing. doctor checks them and, unless --no-run, builds the image
 for --platform (as push does) and runs input.example with every tool simulated, as the smoke check
-of Ratel does. It prints secret names only, never a value.
+of Ratel does. It prints secret names only, never a value. guide evals prints the steps that set
+up evals for an agent, as the Ratel of RATEL_BASE_URL serves them.
 
 Exit codes: 0 ok, 1 the agent failed, 2 usage or ratel.yaml, 3 Ratel refused, 4 Docker or Ratel unavailable.
 `;
@@ -90,9 +93,8 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
     return values.help ? EXIT.ok : EXIT.usage;
   }
   const [command, ...rest] = positionals;
-  if (rest.length > (command === "init" ? 1 : 0)) {
-    return usage(io, `Unexpected argument: ${rest[command === "init" ? 1 : 0]}`);
-  }
+  const takes = command === "init" || command === "guide" ? 1 : 0;
+  if (rest.length > takes) return usage(io, `Unexpected argument: ${rest[takes]}`);
   if (command === "init" && rest.length === 1 && argv.some(isFileFlag)) {
     return usage(io, "Give the folder of the agent or -f, not both.");
   }
@@ -123,6 +125,11 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
       );
       io.stdout(values.json ? `${JSON.stringify(result)}\n` : doctorReport(result));
       return result.exit;
+    }
+    if (command === "guide") {
+      const result = await guide(rest[0], io.env);
+      io.stdout(values.json ? `${JSON.stringify(result)}\n` : guideReport(result));
+      return guideExit(result);
     }
     if (command === "push") {
       const timeout = values.timeout === undefined ? 900 : Number(values.timeout);

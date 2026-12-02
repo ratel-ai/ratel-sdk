@@ -328,7 +328,7 @@ export interface PlanOptions {
 }
 
 const CHECK_STEP =
-  "Check it: ratel doctor (it runs input.example with every tool simulated, as the smoke check of Ratel does). Then send it: ratel push.";
+  "Check it: ratel doctor (it runs input.example with every tool simulated, as the smoke check of Ratel does). Then send it with ratel push, and set up its evals: ratel guide evals prints the steps.";
 
 /** The files of `ratel init`, and what to do next. */
 export function planInit(project: Project, options: PlanOptions = {}): InitPlan {
