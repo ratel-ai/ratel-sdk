@@ -8,7 +8,8 @@
  *   modes and description overrides, in the agent's catalog;
  * - {@link sendAgentCatalog}: the catalog of one agent, sent at the first run and again when it
  *   changes, never at import;
- * - {@link fakeFor}: the adapter's `fake(tool, fn)`, typed from its framework's tools.
+ * - {@link fakeFor}: the adapter's `fake(tool, fn)`, typed from its framework's tools;
+ * - {@link recordUsage}: the tokens of a run, for its response.
  *
  * Nothing here loads the native engine. It also exports the ids of the capability tools, for
  * adapters that must not load the engine.
@@ -24,6 +25,8 @@ export {
 } from "../capabilities.js";
 export type { DeclaredToolDefinition } from "../serve/contract.js";
 export { fake, isToolFake, type ToolFake } from "../serve/fakes.js";
+export { recordUsage } from "../serve/scope.js";
+export type { ServeHandle, ServeOptions } from "../serve/serve.js";
 export { GET_SKILL_CONTENT_ID } from "../skill-tools.js";
 export {
   type AgentCall,
