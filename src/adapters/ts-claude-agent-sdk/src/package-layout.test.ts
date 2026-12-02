@@ -8,6 +8,18 @@ vi.mock("@ratel-ai/sdk", () => {
 describe("package layout", () => {
   it("loads its root entry without the native engine", async () => {
     const entry = await import("./index.js");
-    expect(Object.keys(entry).sort()).toEqual(["INTERNAL_TOOLS", "claudeAgentSdk", "ratelHooks"]);
+    expect(Object.keys(entry).sort()).toEqual([
+      "INTERNAL_TOOLS",
+      "claudeAgentSdk",
+      "ratelHooks",
+      "tool",
+    ]);
+  });
+
+  it("re-exports nothing of the tools hook", async () => {
+    const entry: Record<string, unknown> = await import("./index.js");
+    for (const name of ["ratelTools", "applyToolsHook", "declaredTools", "discoveryReady"]) {
+      expect(entry[name]).toBeUndefined();
+    }
   });
 });

@@ -1,7 +1,7 @@
 {
   "name": "@ratel-ai/claude-agent-sdk",
   "version": "0.1.0-rc.0",
-  "description": "Claude Agent SDK adapter for Ratel: one call applies the sandbox tool modes to the tools of an in-process MCP server, and a PreToolUse hook answers them for built-in and external tools.",
+  "description": "Claude Agent SDK adapter for Ratel: tool() with a typed fake for in-process MCP tools, and a PreToolUse hook that lets built-in and external tools run only in mode live.",
   "private": false,
   "type": "module",
   "main": "./dist/index.js",

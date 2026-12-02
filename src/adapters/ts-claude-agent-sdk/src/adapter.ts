@@ -13,16 +13,6 @@ export type AnySdkMcpTool = Omit<SdkMcpToolDefinition, "handler"> & {
 };
 type AnyTool = AnySdkMcpTool;
 
-/** The input of a tool made with `tool()`: what its handler takes. Typed fakes take the same. */
-export type ToolInput<T> = T extends { handler: (args: infer A, extra: unknown) => unknown }
-  ? A
-  : never;
-
-/** The answer of a tool made with `tool()`: a `CallToolResult`. */
-export type ToolOutput<T> = T extends { handler: (...args: never[]) => Promise<infer R> }
-  ? R
-  : never;
-
 // The names of the tools that the adapter read in this process. The PreToolUse hook of
 // `ratelHooks()` leaves their calls to their own handlers.
 const hookedNames = new Set<string>();
