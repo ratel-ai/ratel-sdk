@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ratel-ai-claude-agent-sdk"
 version = "0.1.0"
-description = "Claude Agent SDK adapter for Ratel: ratel_tools() applies the sandbox tool modes to the tools of an in-process MCP server, and ratel_hooks() lets built-in tools run only in mode live."
+description = "Ratel for the Claude Agent SDK: serve(options) on the run contract, with_ratel(options) for production, fake(tool, fn) for in-process MCP tools, and a PreToolUse hook that lets built-in and external tools run only in mode live."
 readme = "README.md"
 license = { file = "LICENSE.md" }
 authors = [{ name = "Agentified" }]

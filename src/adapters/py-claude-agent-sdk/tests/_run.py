@@ -1,4 +1,4 @@
-"""One sandbox run: start the server of `serve()` with a run function, send one run request."""
+"""Sandbox runs for the tests: start the server of `serve()` with a run function, send requests."""
 
 from __future__ import annotations
 
@@ -18,11 +18,15 @@ def close_all() -> None:
         _handles.pop().close()
 
 
-def run_once(
-    run: Callable[[RunArgs], Any], tools: dict[str, Any], **extra: Any
-) -> tuple[int, dict[str, Any]]:
+def start(run: Callable[[RunArgs], Any]) -> ServeHandle:
+    """Start a sandbox on a free port; `close_all` stops it."""
     handle = start_server(run, port=0, host="127.0.0.1")
     _handles.append(handle)
+    return handle
+
+
+def post(handle: ServeHandle, tools: dict[str, Any], **extra: Any) -> tuple[int, dict[str, Any]]:
+    """Send one run request to a sandbox and read the response."""
     body = {"v": 1, "runId": "run_1", "input": {}, "params": {}, "tools": tools, "fixtures": []}
     body.update(extra)
     request = urllib.request.Request(
@@ -36,3 +40,10 @@ def run_once(
             return res.status, json.loads(res.read())
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read())
+
+
+def run_once(
+    run: Callable[[RunArgs], Any], tools: dict[str, Any], **extra: Any
+) -> tuple[int, dict[str, Any]]:
+    """One sandbox run: start a sandbox, send one run request, read the response."""
+    return post(start(run), tools, **extra)

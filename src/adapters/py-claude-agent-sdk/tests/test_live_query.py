@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from typing import Any
 
 import pytest
-from ratel_ai.serve import RunArgs
+from ratel_ai.tools import agent_run
 
-from examples import shop_agent
-from tests._run import close_all, run_once
+from examples.sandbox import FAKES
+from examples.shop_agent import OPTIONS
+from ratel_claude_agent_sdk import _runner
+from tests._run import close_all, post, start
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("ANTHROPIC_API_KEY"), reason="a real query() needs ANTHROPIC_API_KEY"
@@ -24,12 +25,12 @@ def clean() -> Iterator[None]:
 
 
 def test_simulates_the_shop_tools_and_denies_built_ins_that_are_not_live() -> None:
-
-    async def run(_: RunArgs) -> Any:
-        return await shop_agent.answer("Please refund order 42, it arrived broken. Check it first.")
-
-    status, body = run_once(
-        run, {"lookup_order": {"mode": "simulated"}, "refund_order": {"mode": "simulated"}}
+    # What `serve(OPTIONS, agent=..., fakes=FAKES)` runs, on a free port.
+    handle = start(agent_run(_runner(OPTIONS, "shop-support"), fakes=FAKES))
+    status, body = post(
+        handle,
+        {"lookup_order": {"mode": "simulated"}, "refund_order": {"mode": "simulated"}},
+        input={"message": "Please refund order 42, it arrived broken. Check it first."},
     )
     assert status == 200
     calls = body.get("toolCalls", [])
@@ -42,3 +43,4 @@ def test_simulates_the_shop_tools_and_denies_built_ins_that_are_not_live() -> No
             assert call["error"]["code"] == "not_live"
     assert [t["name"] for t in body["declaredTools"]] == ["lookup_order", "refund_order"]
     assert isinstance(body["output"], str)
+    assert body["usage"]["costUsd"] > 0

@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 from claude_agent_sdk import SdkMcpTool, create_sdk_mcp_server, tool
-from ratel_ai.serve import RunArgs, _clear_declared_tools, declared_tools
-from ratel_ai.tools import ratel_tools
+from ratel_ai.serve import RunArgs
+from ratel_ai.tools import ToolFacts, ratel_tools
 
-from ratel_claude_agent_sdk import claude_agent_sdk
+from ratel_claude_agent_sdk import claude_agent_sdk, fake
 from tests._run import close_all, run_once
 
 calls: list[dict[str, Any]] = []
@@ -22,7 +22,8 @@ async def refund_order(args: dict[str, Any]) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": f"order {args['order_id']} refunded for real"}]}
 
 
-FAKES: dict[str, Any] = {"refund_order": lambda order_id: {"status": "faked", "order_id": order_id}}
+# A fake by name answers with any value: what is not a tool result goes to the model as text.
+FAKES = [fake("refund_order", lambda order_id: {"status": "faked", "order_id": order_id})]
 
 
 def agent(**options: Any) -> Any:
@@ -37,32 +38,25 @@ def agent(**options: Any) -> Any:
 
 @pytest.fixture(autouse=True)
 def clean() -> Iterator[None]:
-    import ratel_ai.tools as core
-
-    core._emitted_hashes.clear()
-    _clear_declared_tools()
     calls.clear()
     yield
     close_all()
-    _clear_declared_tools()
 
 
-def test_keeps_the_shape_and_declares_the_json_schema() -> None:
+def test_keeps_the_shape_and_reads_the_json_schema() -> None:
     [hooked] = ratel_tools([refund_order], claude_agent_sdk())
     assert isinstance(hooked, SdkMcpTool)
     assert hooked is not refund_order
     assert (hooked.name, hooked.input_schema) == ("refund_order", refund_order.input_schema)
-    assert declared_tools() == [
-        {
-            "name": "refund_order",
-            "description": "Refunds an order.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"order_id": {"type": "string"}},
-                "required": ["order_id"],
-            },
-        }
-    ]
+    assert claude_agent_sdk().read(refund_order, None) == ToolFacts(
+        name="refund_order",
+        description="Refunds an order.",
+        input_schema={
+            "type": "object",
+            "properties": {"order_id": {"type": "string"}},
+            "required": ["order_id"],
+        },
+    )
 
 
 async def test_runs_the_real_handler_outside_a_run() -> None:
@@ -91,7 +85,7 @@ def test_simulated_answers_from_the_fake_as_text() -> None:
 
 def test_a_fake_tool_result_goes_as_it_is() -> None:
     answer = {"content": [{"type": "text", "text": "from the fake"}]}
-    run = agent(fakes={"refund_order": answer})
+    run = agent(fakes=[fake("refund_order", answer)])
     _, body = run_once(run, {"refund_order": {"mode": "simulated"}})
     assert body["output"] == answer
 
@@ -141,11 +135,6 @@ def test_sets_the_description_a_run_asks_for_that_run_only() -> None:
     )
     assert body["output"] == ["Refund a paid order."]
     assert ratel_tools([refund_order], claude_agent_sdk())[0].description == "Refunds an order."
-
-
-async def test_runs_a_tool_outside_the_framework_for_discovery() -> None:
-    result = await claude_agent_sdk().execute(refund_order, {"order_id": "9"})
-    assert result == {"content": [{"type": "text", "text": "order 9 refunded for real"}]}
 
 
 def test_create_sdk_mcp_server_takes_the_tools() -> None:
