@@ -9,3 +9,5 @@ packages:
 
 overrides:
   cross-spawn@7: ^7.1.0
+  # CVE-2026-140009: ws before 8.23.0 (via @mastra/core). Remove when it resolves 8.23+.
+  ws@8: ^8.23.0
