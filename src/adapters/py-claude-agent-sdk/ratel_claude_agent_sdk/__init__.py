@@ -1,45 +1,53 @@
-"""The Claude Agent SDK mapping of Ratel's tools hook, and the hooks for the built-in tools.
+"""Ratel for agents on the Claude Agent SDK.
 
 ```python
-from claude_agent_sdk import ClaudeAgentOptions, create_sdk_mcp_server, query
-from ratel_ai.tools import ratel_tools
-from ratel_claude_agent_sdk import claude_agent_sdk, ratel_hooks
+from ratel_claude_agent_sdk import fake, serve
 
-tools = ratel_tools([lookup_order, refund_order], claude_agent_sdk(), fakes=FAKES)
-shop = create_sdk_mcp_server("shop", tools=tools)
-options = ClaudeAgentOptions(mcp_servers={"shop": shop}, hooks=ratel_hooks())
+serve(options, agent="shop-support", fakes=[fake(refund_order, lambda order_id: ...)])
 ```
 
-- `claude_agent_sdk()` is the adapter that `ratel_ai.tools.ratel_tools` takes for the tools of an
-  in-process MCP server (each made with `@tool`). You give the hook your tools as they are and get
-  the same tools back: it declares them to Ratel and applies the modes of each sandbox run to their
-  calls.
-- `ratel_hooks()` gives `ClaudeAgentOptions(hooks=...)` the hooks that apply the modes to the tools
-  that Claude Code runs itself: the built-in tools (`Bash`, `Read`, `WebFetch`...) and the tools of
-  external MCP servers. In a run, such a tool goes ahead only in mode `live`; in any other mode the
-  `PreToolUse` hook denies the call and the model reads why.
+- `serve(options, agent=..., fakes=[...])` serves the agent on Ratel's run contract: each run
+  calls `query()` with the agent's options, and the tools of its in-process MCP servers take the
+  run's modes.
+- `with_ratel(options, agent=...)` gives the agent's options the same tools and hooks for
+  production: the tools go in the agent's catalog.
+- `fake(tool, fn)` answers a tool of an in-process MCP server in mode `simulated`.
+- `ratel_hooks()` applies the modes to the tools that Claude Code runs itself: the built-in tools
+  (`Bash`, `Read`, `WebFetch`...) and the tools of external MCP servers. In a run, such a tool
+  goes ahead only in mode `live`; in any other mode the `PreToolUse` hook denies the call and the
+  model reads why. `serve` and `with_ratel` add it.
 
-Outside a run, both leave the calls alone.
+Outside a run, all of them leave the calls alone.
 """
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
+import inspect
 import json
-from collections.abc import Awaitable, Callable, Iterable, Mapping
-from typing import Any, cast
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
+from typing import Any, cast, overload
 
-from claude_agent_sdk import HookMatcher, SdkMcpTool
+import claude_agent_sdk as _sdk
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    HookMatcher,
+    ResultMessage,
+    SdkMcpTool,
+    create_sdk_mcp_server,
+)
 from claude_agent_sdk.types import HookEvent
-from ratel_ai.serve import ToolCallError, current_run, tool
-from ratel_ai.tools import Modes, ToolFacts
+from ratel_ai.serve import ToolCallError, current_run, record_usage, tool
+from ratel_ai.tools import AgentCall, Modes, ToolFacts, ToolFake, ratel_tools, serve_agent
+from ratel_ai.tools import fake as _fake_by_name
 
 __all__ = [
     "INTERNAL_TOOLS",
-    "ClaudeAgentSdkAdapter",
-    "claude_agent_sdk",
+    "fake",
     "ratel_hooks",
+    "serve",
+    "with_ratel",
 ]
 
 #: The built-in tools that act only inside the agent (its plan, its to-do list, its subagents, the
@@ -59,7 +67,7 @@ INTERNAL_TOOLS: tuple[str, ...] = (
     "Skill",
 )
 
-# The names of the tools that the `claude_agent_sdk()` adapter read in this process: the PreToolUse
+# The names of the tools that the adapter read in this process: the PreToolUse
 # hook leaves their calls to their own handlers.
 _hooked_names: set[str] = set()
 
@@ -118,24 +126,16 @@ class ClaudeAgentSdkAdapter:
         """A copy of the tool with another description."""
         return dataclasses.replace(tool, description=description)
 
-    def execute(self, tool: Any, args: dict[str, Any]) -> Any:
-        """Run the tool's handler with its arguments, outside the framework (for tool discovery)."""
-        return tool.handler(dict(args or {}))
-
 
 _ADAPTER = ClaudeAgentSdkAdapter()
 
 
 def claude_agent_sdk() -> ClaudeAgentSdkAdapter:
-    """The Claude Agent SDK adapter: the second argument of `ratel_ai.tools.ratel_tools`.
+    """The mapping of Claude Agent SDK tools for `ratel_ai.tools.ratel_tools`.
 
-    ```python
-    tools = ratel_tools([lookup_order, refund_order], claude_agent_sdk(), fakes=FAKES)
-    shop = create_sdk_mcp_server("shop", tools=tools)
-    ```
-
-    The name of a tool is the name it was made with (`refund_order`), not the name the model sees
-    through the server (`mcp__shop__refund_order`).
+    `serve` and `with_ratel` give it the tools of each in-process MCP server. The name of a tool
+    is the name it was made with (`refund_order`), not the name the model sees through the server
+    (`mcp__shop__refund_order`).
     """
     return _ADAPTER
 
@@ -155,8 +155,9 @@ def ratel_hooks(
     with its result, a denied call with the error code `not_live`. The name of such a tool in the
     run request is the name the model sees (`Bash`, `mcp__github__create_issue`).
 
-    The tools hooked with `ratel_tools(tools, claude_agent_sdk())` answer their own modes, and the
-    tools of `internal` always go ahead, unrecorded. Outside a run, the hooks do nothing.
+    The tools of the in-process MCP servers that `serve` and `with_ratel` wrap answer their own
+    modes, and the tools of `internal` always go ahead, unrecorded. Outside a run, the hooks do
+    nothing. `serve` and `with_ratel` add these hooks themselves.
 
     Args:
         hooks: Your own hooks, by event. They are kept, after Ratel's.
@@ -244,6 +245,270 @@ def ratel_hooks(
     for event, callback in ours.items():
         merged[event] = [HookMatcher(hooks=[callback]), *merged.get(event, [])]
     return cast("dict[HookEvent, list[HookMatcher]]", merged)
+
+
+# --- serve(options), with_ratel(options) and fake(tool, fn) ---------------------------------------
+
+# The options that `with_ratel` got, on the options it returns: `serve` starts again from them.
+_ORIGINAL = "__ratel_original_options__"
+
+ToolResult = dict[str, Any]
+
+
+@overload
+def fake(
+    tool: SdkMcpTool[Any],
+    fn: Callable[..., Awaitable[ToolResult]] | Callable[..., ToolResult] | ToolResult,
+) -> ToolFake: ...
+
+
+@overload
+def fake(tool: str, fn: Any) -> ToolFake: ...
+
+
+def fake(tool: Any, fn: Any) -> ToolFake:
+    """A fake for mode `simulated`, for the `fakes` of `serve`.
+
+    - `fake(tool, fn)`: `tool` is a tool of an in-process MCP server, made with `@tool` of
+      `claude_agent_sdk`. `fn` gets the tool's arguments by name and returns a tool result
+      (`{"content": [...]}`), sync or async; a tool result in place of `fn` answers every call.
+    - `fake("name", fn)`: by the tool's name.
+
+    Fakes belong in the eval entry only, next to `serve`. The built-in tools of Claude Code and
+    the tools of external MCP servers cannot be faked: see `ratel_hooks`.
+    """
+    if isinstance(tool, str):
+        return _fake_by_name(tool, fn)
+    if not isinstance(tool, SdkMcpTool):
+        raise TypeError(
+            "ratel: fake() takes a tool made with @tool of claude_agent_sdk, or a tool's name"
+        )
+    return ToolFake(tool=tool, fake=fn)
+
+
+def serve(
+    options: ClaudeAgentOptions,
+    *,
+    agent: str | None = None,
+    fakes: Sequence[ToolFake] = (),
+    **serve_options: Any,
+) -> None:
+    """Serve a Claude Agent SDK agent on Ratel's run contract, until the process stops.
+
+    Each run calls `query(prompt=..., options=...)` with the run's input as the prompt, and
+    answers with the result: its text, or its `structured_output` when `options.output_format`
+    is set. The usage and cost of the result go in the run response.
+
+    - The tools of each in-process MCP server (`create_sdk_mcp_server`) take the run's modes and
+      descriptions, and go in the agent's catalog. `fakes` answer them in mode `simulated`.
+    - The built-in tools and the tools of external MCP servers go through `ratel_hooks`: a run
+      lets one act only in mode `live`.
+
+    The input is `{"message": ...}`, `{"messages": [...]}` (user and system messages) or a
+    string.
+
+    Args:
+        options: The options of the agent's `query()`.
+        agent: The agent's name in its Ratel catalog.
+        fakes: Fakes from `fake`, for the tools in mode `simulated`.
+        serve_options: `port`, `host`, `secrets`, `max_body_bytes` of `ratel_ai.serve.serve`.
+    """
+    serve_agent(_runner(options, agent), fakes=fakes, **serve_options)
+
+
+def with_ratel(options: ClaudeAgentOptions, *, agent: str) -> ClaudeAgentOptions:
+    """The agent's options with Ratel, for production.
+
+    The tools of each in-process MCP server go in the agent's catalog at their first call, and
+    again when it changes, and `ratel_hooks` joins `options.hooks`. Outside a run, every tool
+    runs as before. `serve` also takes the result: it starts again from the options given here,
+    so each call is recorded once.
+    """
+    if not isinstance(agent, str) or not agent:
+        raise TypeError('ratel: with_ratel needs the agent\'s name: agent="..."')
+    base = _original(options)
+    wrapped = _with_tools(base, agent)
+    setattr(wrapped, _ORIGINAL, base)
+    return wrapped
+
+
+def _runner(
+    options: ClaudeAgentOptions, agent: str | None
+) -> Callable[[AgentCall], Awaitable[Any]]:
+    """The function of one run: `serve` gives it to `serve_agent`."""
+    base = _original(options)
+
+    async def run(call: AgentCall) -> Any:
+        user, system = _user_and_system(call.messages)
+        # The servers are built inside the run: the run's descriptions apply, and the run
+        # response lists the tools.
+        run_options = _with_system(_with_tools(base, agent), system)
+        result: ResultMessage | None = None
+        async for message in _sdk.query(prompt=_prompt_of(user), options=run_options):
+            if isinstance(message, ResultMessage):
+                result = message
+        return _output_of(result, base.output_format is not None)
+
+    return run
+
+
+def _original(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
+    return cast("ClaudeAgentOptions", getattr(options, _ORIGINAL, options))
+
+
+def _with_tools(options: ClaudeAgentOptions, agent: str | None) -> ClaudeAgentOptions:
+    """A copy of the options: each in-process server wrapped, and Ratel's hooks."""
+    servers: Any = options.mcp_servers
+    if isinstance(servers, Mapping):
+        servers = {
+            key: _wrap_server(server, agent) if server.get("type") == "sdk" else server
+            for key, server in servers.items()
+        }
+    hooks = ratel_hooks(options.hooks)
+    return dataclasses.replace(options, mcp_servers=servers, hooks=cast("Any", hooks))
+
+
+def _wrap_server(server: Any, agent: str | None) -> Any:
+    """An in-process server built again from its tools, wrapped.
+
+    `create_sdk_mcp_server` keeps only an MCP server whose handlers hold the tools: they are read
+    from there. The agent's own server is never changed.
+    """
+    instance = server["instance"]
+    tools = _tools_of(instance)
+    if tools is None:
+        raise TypeError(
+            f"ratel: cannot read the tools of the in-process MCP server {server.get('name')}: "
+            "this version of claude-agent-sdk is not supported"
+        )
+    wrapped = ratel_tools(tools, _ADAPTER, agent=agent)
+    rebuilt = create_sdk_mcp_server(
+        name=getattr(instance, "name", None) or server["name"],
+        version=getattr(instance, "version", None) or "1.0.0",
+        tools=wrapped,
+    )
+    return {**server, "instance": rebuilt["instance"]}
+
+
+def _tools_of(instance: Any) -> list[SdkMcpTool[Any]] | None:
+    """The tools of a server of `create_sdk_mcp_server`, from the closures of its handlers."""
+    seen: set[int] = set()
+    stack: list[tuple[Any, int]] = [(instance, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if id(item) in seen or depth > 8:
+            continue
+        seen.add(id(item))
+        if isinstance(item, dict):
+            values = list(item.values())
+            if values and all(isinstance(value, SdkMcpTool) for value in values):
+                return values
+            stack.extend((value, depth + 1) for value in values)
+        elif inspect.isfunction(item) or inspect.ismethod(item):
+            function = getattr(item, "__func__", item)
+            cells = zip(function.__code__.co_freevars, function.__closure__ or (), strict=False)
+            for name, cell in cells:
+                try:
+                    value = cell.cell_contents
+                except ValueError:
+                    continue
+                if name == "tools_by_name" and isinstance(value, dict):
+                    return list(value.values())
+                stack.append((value, depth + 1))
+        elif type(item).__module__.split(".")[0] in ("mcp", "claude_agent_sdk"):
+            stack.extend((value, depth + 1) for value in _attributes(item))
+    return None
+
+
+def _attributes(item: Any) -> list[Any]:
+    """The attribute values of an object, with `__dict__` or with `__slots__`."""
+    values = list(getattr(item, "__dict__", {}).values())
+    for klass in type(item).__mro__:
+        slots = getattr(klass, "__slots__", ())
+        for name in (slots,) if isinstance(slots, str) else slots:
+            if hasattr(item, name):
+                values.append(getattr(item, name))
+    return values
+
+
+def _user_and_system(messages: list[dict[str, Any]]) -> tuple[list[Any], list[str]]:
+    user: list[Any] = []
+    system: list[str] = []
+    for message in messages:
+        role, content = message["role"], message["content"]
+        if role == "user":
+            user.append(content)
+        elif role == "system":
+            system.append(content if isinstance(content, str) else json.dumps(content))
+        else:
+            raise ToolCallError(
+                "invalid_input",
+                "The Claude Agent SDK takes user and system messages: "
+                "the input cannot carry assistant or tool messages.",
+            )
+    if not user:
+        raise ToolCallError("invalid_input", "The input needs at least one user message.")
+    return user, system
+
+
+def _prompt_of(user: list[Any]) -> str | AsyncIterator[dict[str, Any]]:
+    """One string when the user messages are text, else one message each."""
+    if all(isinstance(content, str) for content in user):
+        return "\n\n".join(user)
+
+    async def messages() -> AsyncIterator[dict[str, Any]]:
+        for content in user:
+            yield {
+                "type": "user",
+                "message": {"role": "user", "content": content},
+                "parent_tool_use_id": None,
+                "session_id": "default",
+            }
+
+    return messages()
+
+
+def _with_system(options: ClaudeAgentOptions, system: list[str]) -> ClaudeAgentOptions:
+    """The run's system messages join the agent's system prompt."""
+    if not system:
+        return options
+    added = "\n\n".join(system)
+    current: Any = options.system_prompt
+    if current is None:
+        prompt: Any = added
+    elif isinstance(current, str):
+        prompt = f"{current}\n\n{added}"
+    elif current.get("type") == "preset":
+        append = current.get("append")
+        prompt = {**current, "append": f"{append}\n\n{added}" if append else added}
+    elif current.get("type") == "custom":
+        custom = current.get("prompt")
+        joined = [*custom, added] if isinstance(custom, list) else f"{custom}\n\n{added}"
+        prompt = {**current, "prompt": joined}
+    else:
+        raise ToolCallError(
+            "invalid_input",
+            "The input's system messages cannot join a system prompt read from a file.",
+        )
+    return dataclasses.replace(options, system_prompt=prompt)
+
+
+def _output_of(result: ResultMessage | None, structured: bool) -> Any:
+    """The output of a run, and its usage into the run response."""
+    if result is None:
+        raise RuntimeError("ratel: query() ended without a result")
+    usage = result.usage or {}
+    record_usage(
+        input_tokens=usage.get("input_tokens"),
+        output_tokens=usage.get("output_tokens"),
+        cost_usd=result.total_cost_usd,
+    )
+    if result.subtype != "success" or result.is_error:
+        errors = "; ".join(result.errors or [])
+        raise RuntimeError(
+            f"ratel: query() ended with {result.subtype}" + (f": {errors}" if errors else "")
+        )
+    return result.structured_output if structured else result.result
 
 
 def _is_in_process_hooked(name: str) -> bool:
