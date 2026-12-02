@@ -45,6 +45,7 @@ __all__ = [
     "ServeHandle",
     "ToolCallError",
     "current_run",
+    "declared_tools",
     "record_usage",
     "serve",
     "simulate",
@@ -305,6 +306,39 @@ def simulate(description: str | None = None, schema: Any = None) -> Callable[...
     return _Simulated(description, schema)
 
 
+# The tools that this process declared through the tools hook (`ratel_ai.tools`), by name. A run
+# response lists them, so a sandbox with no telemetry exporter still declares its tools.
+_declared: dict[str, dict[str, Any]] = {}
+_declared_lock = threading.Lock()
+
+
+def declared_tools() -> list[dict[str, Any]]:
+    """The definitions that this process declared through the tools hook, sorted by name."""
+    with _declared_lock:
+        return [dict(_declared[name]) for name in sorted(_declared)]
+
+
+def _keep_declared_tool(definition: dict[str, Any]) -> None:
+    """Keep the definition of a declared tool. A later definition of the same name wins."""
+    with _declared_lock:
+        _declared[definition["name"]] = dict(definition)
+
+
+def _clear_declared_tools() -> None:
+    """For tests: forget every declared tool."""
+    with _declared_lock:
+        _declared.clear()
+
+
+def _tool_setting(name: str) -> dict[str, Any] | None:
+    """The setting of a tool in the current run, or None outside a run."""
+    scope = _scope.get()
+    if scope is None:
+        return None
+    setting = scope.tools.get(name)
+    return setting if isinstance(setting, dict) else None
+
+
 def current_run() -> RunInfo | None:
     """The run that the caller is inside, or `None` outside a run of `serve`."""
     scope = _scope.get()
@@ -375,6 +409,8 @@ def validate_run_request(doc: Any) -> list[ContractError]:
                     fail(f"{path}/mode", "is required")
                 elif value["mode"] not in TOOL_MODES:
                     fail(f"{path}/mode", f"must be one of {', '.join(TOOL_MODES)}")
+                elif "description" in value and not isinstance(value["description"], str):
+                    fail(f"{path}/description", "must be string")
     if "fixtures" in doc:
         if not isinstance(doc["fixtures"], list):
             fail("/fixtures", "must be array")
@@ -518,6 +554,9 @@ class _RunHandler(BaseHTTPRequestHandler):
         except Exception as error:
             return self._send(500, _failure("run_failed", error))
         response: dict[str, Any] = {"output": output, "toolCalls": scope.tool_calls}
+        declared = declared_tools()
+        if declared:
+            response["declaredTools"] = declared
         if scope.usage:
             response["usage"] = scope.usage
         self._send(200, response)

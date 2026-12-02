@@ -22,7 +22,13 @@
       "additionalProperties": {
         "type": "object",
         "required": ["mode"],
-        "properties": { "mode": { "$ref": "#/$defs/toolMode" } }
+        "properties": {
+          "mode": { "$ref": "#/$defs/toolMode" },
+          "description": {
+            "type": "string",
+            "description": "The description the model sees for this run, in place of the tool's own: the eval runner sets it for the arm that tries a Fix."
+          }
+        }
       }
     },
     "fixtures": {

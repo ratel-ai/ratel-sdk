@@ -16,6 +16,7 @@
 
 export type {
   ContractError,
+  DeclaredToolDefinition,
   ErrorBody,
   RunRequest,
   RunResponse,
@@ -26,6 +27,7 @@ export type {
   Usage,
 } from "./contract.js";
 export { validateRunRequest } from "./contract.js";
+export { declaredTools } from "./declared.js";
 export { currentRun, type RunInfo, recordUsage } from "./scope.js";
 export {
   createRunHandler,

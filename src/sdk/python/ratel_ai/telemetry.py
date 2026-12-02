@@ -176,6 +176,29 @@ def record_catalog_definitions(
         or not _capture_content_on_event()
     ):
         return
+    _emit_catalog_definitions(kind, definitions, emitted_hashes, use_definition_overrides)
+
+
+def record_declared_tool_definitions(
+    definitions: Sequence[Any], emitted_hashes: dict[str, str]
+) -> None:
+    """Declare the tools of the tools hook (`ratel_ai.tools`) as catalog definition events.
+
+    The same `ratel.catalog.definition` events that a catalog emits. Unlike
+    `record_catalog_definitions`, it needs no opt-in and ignores the content-capture
+    switch: a tool definition is code, not conversation.
+    """
+    if not _ENABLED:
+        return
+    _emit_catalog_definitions("tool", definitions, emitted_hashes, False)
+
+
+def _emit_catalog_definitions(
+    kind: str,
+    definitions: Sequence[Any],
+    emitted_hashes: dict[str, str],
+    use_definition_overrides: bool,
+) -> None:
     for definition in definitions:
         tags = list(getattr(definition, "tags", []))
         override = getattr(definition, "experimental_searchable_description", None)
