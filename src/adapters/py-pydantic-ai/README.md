@@ -1,12 +1,12 @@
 # `ratel-ai-pydantic-ai`
 
-The [Pydantic AI](https://ai.pydantic.dev) adapter for [Ratel](https://github.com/ratel-ai/ratel-sdk). It exports `pydantic_ai`, the mapping of Pydantic AI tools for the tools hook of `ratel-ai`: `ratel_tools(tools, pydantic_ai)` is the one call you add to an agent's tools. For each tool the hook:
+Run a [Pydantic AI](https://ai.pydantic.dev) agent in a [Ratel](https://github.com/ratel-ai/ratel-sdk) sandbox. It exports three functions:
 
-1. declares the definition the model sees (name, description, JSON schema of the arguments) to Ratel: as `ratel.catalog.definition` log events when telemetry is set up, and in the `declaredTools` of each sandbox run response;
-2. inside a sandbox run of `ratel_ai.serve.serve`, answers each call in the mode the run request sets: `simulated` from the fake (`no_fake` without one), `recorded` from the fixture of the run (`no_fixture` without one), `live` from the real function. Each call goes in the run response with its mode;
-3. inside a run whose request sets a description for the tool, shows the model that description.
+- `serve(agent, fakes=[...])` serves the agent on Ratel's run contract: the entry point of the agent's sandbox image;
+- `with_ratel(agent)` is the same agent with its tools in its Ratel catalog, for production;
+- `fake(tool, fn)` is the answer of one tool in mode `simulated`.
 
-Outside a run, each tool runs as before.
+Every tool of the agent goes through Ratel: `tools=`, `@agent.tool`, toolsets and MCP servers, and the toolsets passed to a run. Inside a sandbox run, each call answers in the mode the run request sets: `simulated` from the fake (`no_fake` without one), `recorded` from the run's fixture (`no_fixture` without one), `live` from the real tool. Each call goes in the run response with its mode, and the model sees the description the run sets for a tool.
 
 ## Install
 
@@ -14,58 +14,63 @@ Outside a run, each tool runs as before.
 pip install ratel-ai-pydantic-ai
 ```
 
-It needs Python 3.10+, `ratel-ai` and `pydantic-ai` (or `pydantic-ai-slim`) 1.x.
+It needs Python 3.11+, `ratel-ai` and `pydantic-ai` (or `pydantic-ai-slim`) 2.77 or later.
 
 ## Usage
 
 ```python
 from pydantic_ai import Agent, RunContext
-from ratel_ai.serve import RunArgs, serve
-from ratel_ai.tools import ratel_tools
-from ratel_pydantic_ai import pydantic_ai
+from ratel_ai_pydantic_ai import fake, serve
 
 
-def lookup_order(order_id: str) -> dict:
+def lookup_order(order_id: str) -> dict[str, str]:
     """Find an order by its id."""
     ...
 
 
-async def refund_order(ctx: RunContext[Deps], order_id: str, reason: str) -> dict:
+async def refund_order(ctx: RunContext[Deps], order_id: str, reason: str) -> dict[str, str]:
     """Refund an order."""
     ...
 
 
-FAKES = {
-    "lookup_order": lambda order_id: {"order_id": order_id, "status": "shipped"},
-    "refund_order": {"status": "refunded"},
-}
+agent = Agent("openai:gpt-5-mini", name="support", deps_type=Deps, tools=[lookup_order])
+agent.tool(refund_order)
 
-
-def create_agent(model: str) -> Agent[Deps, str]:
-    tools = ratel_tools([lookup_order, refund_order], pydantic_ai, fakes=FAKES)
-    return Agent(model, deps_type=Deps, tools=tools)
-
-
-async def run(args: RunArgs) -> str:
-    agent = create_agent("openai:gpt-5-mini")  # built inside each run
-    return (await agent.run(args.input["message"], deps=Deps(...))).output
-
-
-serve(run)
+if __name__ == "__main__":
+    serve(
+        agent,
+        fakes=[
+            fake(lookup_order, lambda order_id: {"order_id": order_id, "status": "shipped"}),
+            fake(refund_order, {"status": "refunded"}),
+            fake("create_issue", {"id": 1}),
+        ],
+        deps=lambda call: Deps(...),
+    )
 ```
 
-`ratel_tools(tools, pydantic_ai, ...)` (see the `ratel-ai` README for its options):
+### `serve(agent, *, fakes=(), name=None, deps=None, **options)`
 
-- `tools`: tool functions and `pydantic_ai.Tool` objects, the list `Agent(tools=...)` takes. The hook returns a list of the same kinds: a function stays a function, a `Tool` stays a `Tool`. Inside a run that sets a description for a tool function, that function comes back as a `Tool` with the description.
-- The name of a tool is the name the model sees: the `Tool`'s `name`, else the function's `__name__`. `ratel.yaml`, the run request, the fixtures and the fakes use that name. A mapping of tools works too, when each key is the name of its tool.
-- `fakes`: the answer of each tool in mode `simulated`, by name. A fake is a function called with the arguments of the tool as keyword arguments (no `RunContext`), a fixed answer, or `ratel_ai.serve.simulate()`.
-- `declare=False` turns the declaration off.
+Each run calls `agent.run` with the run's input: the last user message is the prompt, and the messages before it are the message history. The input is `{"messages": [{"role", "content"}]}`, `{"message": "..."}` or a string; the roles are `system`, `user` and `assistant`. The run's output is the agent's output (a Pydantic model or a dataclass as JSON), and the run response has the run's token usage.
 
-The `pydantic_ai` name shadows the `pydantic_ai` package in a module that imports both. Import it under another name there: `from ratel_pydantic_ai import pydantic_ai as pydantic_ai_tools`. `PydanticAITools` is its class.
+- `fakes`: the fakes for mode `simulated`, from `fake`.
+- `name`: the agent's name in its catalog. Default: the agent's `name`.
+- `deps`: a function of the run that returns the agent's deps. It gets the run's `params` and `run_id`.
+- `options`: the options of `ratel_ai.serve.serve`: `port`, `host`, `secrets`.
 
-A tool that takes a `RunContext` gets it in mode `live` and outside a run. Build the agent inside each run, as the example does: the description a run sets reaches the model only through an agent built in that run.
+### `with_ratel(agent, *, name=None)`
 
-A function that your code calls on its own (not the model), such as loading the customer's profile before the prompt, takes the modes through `ratel_ai.serve.tool(name, execute, fake)` instead. The example wraps `load_policy` that way.
+Returns the agent with its tools in its Ratel catalog. The catalog goes to Ratel at the agent's first run and again when it changes, once telemetry is set up; creating the agent sends nothing. Outside a sandbox run, the tools run as before. The agent needs a name: `Agent(..., name=...)` or `name=`.
+
+### `fake(tool, fn)`
+
+- `fake(tool_function, fn)`: `fn` takes the tool's arguments as keyword arguments, without the `RunContext`, and returns the tool's result. For an async tool, `fn` may be sync or async. mypy checks the arguments and the result against the tool function.
+- A value in place of `fn` is the answer of every call. `ratel_ai.serve.simulate()` asks Ratel for the answer.
+- `fake(pydantic_ai_tool, fn)` takes a `pydantic_ai.Tool`, by its name.
+- `fake("name", fn)` is by name, for a tool you do not hold, such as an MCP server's.
+
+The name of a tool is the name the model sees. `ratel.yaml`, the run request and the fixtures use that name.
+
+A function that your code calls on its own (not the model), such as loading the customer's profile before the prompt, takes the modes through `ratel_ai.serve.tool(name, execute, fake)`. The example wraps `load_policy` that way.
 
 ## Example
 
@@ -86,4 +91,4 @@ uv run mypy
 uv run pytest
 ```
 
-The tests drive agents with `FunctionModel` and `TestModel`: they need no API key.
+The tests drive agents with `FunctionModel` and `TestModel`, and start a local MCP server over stdio: they need no API key.

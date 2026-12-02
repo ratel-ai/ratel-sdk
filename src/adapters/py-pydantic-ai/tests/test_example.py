@@ -2,38 +2,17 @@
 
 from __future__ import annotations
 
-import json
-import urllib.request
-from typing import Any
-
-from ratel_ai.serve import _clear_declared_tools, start_server
+from collections.abc import Callable
 
 from examples import support_agent
+from ratel_ai_pydantic_ai import run_function
+from tests.helpers import post
 
 
-def test_the_example_answers_a_simulated_run() -> None:
-    _clear_declared_tools()
-    handle = start_server(support_agent.run, port=0, host="127.0.0.1")
-    try:
-        body = {
-            "v": 1,
-            "runId": "r",
-            "input": {"message": "refund 42"},
-            "params": {},
-            "tools": {},
-            "fixtures": [],
-        }
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{handle.port}/ratel/run",
-            data=json.dumps(body).encode(),
-            method="POST",
-            headers={"content-type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as res:
-            answer: dict[str, Any] = json.loads(res.read())
-    finally:
-        handle.close()
-        _clear_declared_tools()
+def test_the_example_answers_a_simulated_run(start: Callable[..., str]) -> None:
+    run = run_function(support_agent.agent, fakes=support_agent.FAKES, deps=support_agent.deps)
+    status, answer = post(start(run), {}, input={"message": "refund 42"})
+    assert status == 200, answer
     names = {call["name"] for call in answer["toolCalls"]}
     assert names == {"load_policy", "lookup_order", "refund_order"}
     assert {call["mode"] for call in answer["toolCalls"]} == {"simulated"}
