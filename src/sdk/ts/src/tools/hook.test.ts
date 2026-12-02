@@ -180,6 +180,15 @@ describe("ratelTools", () => {
     expect(body.toolCalls[0].name).toBe("refund_order");
   });
 
+  it("gives a fake the call, so simulate() and other two-argument fakes get its name", async () => {
+    const fake = vi.fn((_input: unknown, call: { name: string }) => ({ by: call.name }));
+    const { body } = await runOnce({}, async () =>
+      refund(ratelTools(tools(), mapping, { fakes: { refund_order: fake } })),
+    );
+    expect(body.output).toEqual({ by: "refund_order" });
+    expect(fake).toHaveBeenCalledWith({ order_id: "42" }, { name: "refund_order" });
+  });
+
   it("runs the real tool outside a run", async () => {
     const result = await refund(ratelTools(tools(), mapping));
     expect(result).toEqual({ order_id: "42", status: "refunded for real", context: "ctx" });
