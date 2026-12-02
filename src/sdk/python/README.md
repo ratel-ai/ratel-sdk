@@ -341,6 +341,25 @@ schema=)` lets Ratel answer a simulated call from a recorded call or its model, 
 from each response. See
 [`examples/sandbox-python-agent`](../../../examples/sandbox-python-agent/README.md).
 
+### A set of tools: `ratel_tools`
+
+`ratel_ai.tools.ratel_tools(tools, fakes=..., declare=True, mapping=None)` takes a list or a
+dict of tools and returns the same shape. For each tool it declares the definition to Ratel (name,
+description, input schema: as `ratel.catalog.definition` log events when OpenTelemetry is set up,
+and in `declaredTools` of each run response), applies the mode of the run like `tool()`, and sets
+the description that the run request gives the tool (`tools.<name>.description`). It never builds
+a catalog. Plain functions work as they are: the name is the dict key or `__name__`, the
+description the docstring, the schema the signature. A framework's tool objects go through a
+`ToolsHookMapping` (`read`, `wrap`, `describe`).
+
+```python
+from ratel_ai.tools import ratel_tools
+
+def run(args: RunArgs) -> dict:
+    tools = ratel_tools([lookup_order, refund_order], fakes={"refund_order": {"status": "refunded"}})
+    return my_agent(tools).reply(args.input)
+```
+
 ### Tools on a worker thread
 
 The scope of a run is in a `ContextVar`. `asyncio` tasks and `asyncio.to_thread` copy it. A thread

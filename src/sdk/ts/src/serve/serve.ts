@@ -12,6 +12,7 @@ import {
   type RunResponse,
   validateRunRequest,
 } from "./contract.js";
+import { declaredTools } from "./declared.js";
 import { createRedactor, type Redactor } from "./redact.js";
 import { runInScope } from "./scope.js";
 
@@ -154,6 +155,8 @@ async function handle(
       output: output === undefined ? null : output,
       toolCalls: scope.toolCalls,
     };
+    const declared = declaredTools();
+    if (declared.length > 0) response.declaredTools = declared;
     if (scope.usage) response.usage = scope.usage;
     send(res, 200, redactor, response);
   } catch (error) {

@@ -31,6 +31,10 @@
       "types": "./dist/serve/index.d.ts",
       "default": "./dist/serve/index.js"
     },
+    "./tools": {
+      "types": "./dist/tools/index.d.ts",
+      "default": "./dist/tools/index.js"
+    },
     "./package.json": "./package.json"
   },
   "license": "MIT",

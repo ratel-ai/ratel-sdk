@@ -23,6 +23,19 @@
         "anyOf": [{ "required": ["result"] }, { "required": ["error"] }]
       }
     },
+    "declaredTools": {
+      "type": "array",
+      "description": "The definitions of the tools that the agent declared through the tools hook, with their own descriptions.",
+      "items": {
+        "type": "object",
+        "required": ["name", "description"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,128}$" },
+          "description": { "type": "string" },
+          "inputSchema": { "description": "The JSON schema of the input. Absent when the tool has none." }
+        }
+      }
+    },
     "usage": {
       "type": "object",
       "description": "The model usage of the run.",

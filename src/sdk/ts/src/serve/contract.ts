@@ -11,6 +11,21 @@ export type ToolMode = "simulated" | "recorded" | "live";
 export interface ToolSetting {
   /** The mode of the tool: `simulated`, `recorded` or `live`. */
   mode: ToolMode;
+  /**
+   * The description the model sees for this run, in place of the tool's own. The tools hook
+   * applies it (`@ratel-ai/sdk/tools`).
+   */
+  description?: string;
+}
+
+/** The definition of a tool that the agent declared through the tools hook. */
+export interface DeclaredToolDefinition {
+  /** The name of the tool: the name the model sees. */
+  name: string;
+  /** The tool's own description. */
+  description: string;
+  /** The JSON schema of the input. Absent when the tool has none. */
+  inputSchema?: unknown;
 }
 
 /** A recorded result of a tool. A tool in mode `recorded` answers from it. */
@@ -79,6 +94,8 @@ export interface RunResponse {
   output: unknown;
   /** Each tool call of the run, in order. */
   toolCalls?: ToolCallRecord[];
+  /** The tools that the agent declared through the tools hook. */
+  declaredTools?: DeclaredToolDefinition[];
   /** The model usage of the run. */
   usage?: Usage;
 }
@@ -136,6 +153,8 @@ export function validateRunRequest(doc: unknown): ContractError[] {
         else if (!("mode" in value)) fail(`${path}/mode`, "is required");
         else if (!TOOL_MODES.includes(value.mode as ToolMode)) {
           fail(`${path}/mode`, `must be one of ${TOOL_MODES.join(", ")}`);
+        } else if ("description" in value && typeof value.description !== "string") {
+          fail(`${path}/description`, "must be string");
         }
       }
     }

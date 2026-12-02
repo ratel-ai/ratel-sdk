@@ -1883,6 +1883,17 @@ second argument, `{ name }`: a fake that takes an optional second parameter of i
 `{"error": {"code", "message"}}`. `currentRun()` gives the run id and the W3C `traceparent`, and
 `recordUsage({inputTokens, outputTokens, costUsd})` adds model usage to the response.
 
+### The tools hook (`@ratel-ai/sdk/tools`)
+
+`applyToolsHook(tools, mapping, options)` is the shared core of each adapter's `ratelTools()`. It
+takes a record or a list of a framework's tools and returns the same shape. For each tool that the
+`mapping` reads, it declares the definition to Ratel (name, description, input schema: as
+`ratel.catalog.definition` log events when telemetry is set up, and in `declaredTools` of each run
+response), applies the mode of the run like `tool()`, and sets the description that the run request
+gives the tool (`tools.<name>.description`). It never builds a catalog and never loads the native
+engine. A mapping is `read(tool, key)`, `wrap(tool, call)` and `describe(tool, description)`;
+`declare: false` turns the declaration off, `fakes` holds the fake of each tool by name.
+
 ## Package layout
 
 `src/` is the TypeScript surface (including `embedding-artifact.ts` for build/warm helpers), `native/` contains the NAPI binding, `npm/` holds platform packages, and tests live beside their source. From the repository root, build with `pnpm --filter @ratel-ai/telemetry build && pnpm --filter @ratel-ai/sdk... build`; test with `pnpm --filter @ratel-ai/telemetry build && pnpm --filter @ratel-ai/sdk test`.
