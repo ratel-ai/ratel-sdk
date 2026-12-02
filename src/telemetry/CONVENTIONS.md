@@ -60,6 +60,15 @@ removing** one is breaking and needs a superseding note.
 invocation may produce several events with distinct event ids joined by the envelope's
 `invocation_id`; `trace_id` / `span_id` provide optional observability correlation.
 
+### The commit
+
+| Attribute | Type | On | Contract |
+|---|---|---|---|
+| `vcs.ref.head.revision` | string | the resource (Python `init()`), or every span the processor starts (`RatelSpanProcessor`, TypeScript) | The commit that produced the running code: 7 to 40 lower-case hex characters. Read from the first of `RATEL_COMMIT`, `GITHUB_SHA`, `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_SLUG_COMMIT`, `SOURCE_VERSION` whose value is a sha. With none set, nothing is added. |
+
+The name is OpenTelemetry's VCS attribute, adopted verbatim. Constants: `VCS_REF_HEAD_REVISION` and
+`COMMIT_ENV_VARS` in both helpers. The Ratel Platform links each trace to this commit.
+
 ---
 
 ## Tier 1: the LLM call (`gen_ai.*`)

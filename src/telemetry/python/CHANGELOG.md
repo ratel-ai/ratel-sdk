@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **`init()` puts the running commit on the resource as `vcs.ref.head.revision`.** It reads the first of `RATEL_COMMIT`, `GITHUB_SHA`, `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_SLUG_COMMIT` and `SOURCE_VERSION` that holds 7 to 40 hex characters. With none set, nothing new is sent. New: `VCS_REF_HEAD_REVISION`, `COMMIT_ENV_VARS` and `otlp.commit_from_env()`.
+
 ## [0.6.0] - 2026-11-26
 
 This is a breaking minor release for the Ratel Platform SDK (`ratel-ai` 0.14.0 needs it).

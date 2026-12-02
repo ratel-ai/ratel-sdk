@@ -21,13 +21,18 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import http.client
 import inspect
 import json
 import os
 import re
 import signal
+import socket
 import threading
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,6 +47,7 @@ __all__ = [
     "current_run",
     "record_usage",
     "serve",
+    "simulate",
     "start_server",
     "tool",
     "validate_run_request",
@@ -108,7 +114,11 @@ class ContractError:
 
 
 class ToolCallError(Exception):
-    """A failed tool call. `code` is `no_fake`, `no_fixture`, `no_run_scope` or `tool_failed`."""
+    """A failed tool call.
+
+    `code` is `no_fake`, `no_fixture`, `no_run_scope` or `tool_failed`, and for a fake of
+    `simulate()` also `simulator_budget`, `no_simulator` or `simulator_failed`.
+    """
 
     def __init__(self, code: str, message: str) -> None:
         """A failed call with its code."""
@@ -236,7 +246,8 @@ def tool(name: str, execute: F, fake: Callable[..., Any] | None = None) -> F:
     if not callable(execute):
         raise TypeError(f"ratel: the tool {name} needs an execute function")
     is_async = inspect.iscoroutinefunction(execute)
-    if fake is not None and inspect.iscoroutinefunction(fake) != is_async:
+    simulated = isinstance(fake, _Simulated)
+    if fake is not None and not simulated and inspect.iscoroutinefunction(fake) != is_async:
         kind = "async" if is_async else "sync"
         raise TypeError(f"ratel: the fake handler of the tool {name} must be {kind}, as execute")
 
@@ -271,6 +282,27 @@ def tool(name: str, execute: F, fake: Callable[..., Any] | None = None) -> F:
         return call.answered(result)
 
     return cast(F, _named(call_sync, execute, name))
+
+
+def simulate(description: str | None = None, schema: Any = None) -> Callable[..., Any]:
+    """A fake handler for `tool` that asks Ratel for the simulated answer.
+
+    `tool("lookup_order", lookup, fake=simulate(description="Finds an order."))`. It fits a sync
+    and an async tool. In mode `simulated`, the call goes to
+    `POST $RATEL_BASE_URL/sandbox-runs/<run_id>/simulate` with the run token (`$RATEL_API_KEY`),
+    which Ratel sets in the container of each run. Ratel answers with a recorded result of the
+    same arguments, else with its model. A request has 30 seconds and one retry after a network
+    error, a timeout or a 5xx, so one call can take a little over 60 seconds. A 501 (no simulator
+    model) and a 502 (the model call failed, and was charged) are not retried. A redirect is never
+    followed. Errors (a `ToolCallError`): `simulator_budget` when today's budget
+    of the organization is used (429), `no_simulator` outside a run or without the two variables,
+    `simulator_failed` for any other failure.
+
+    Args:
+        description: What the tool does, for the simulator model. Ratel's own description wins.
+        schema: The JSON schema of the tool's input. Ratel's own schema wins.
+    """
+    return _Simulated(description, schema)
 
 
 def current_run() -> RunInfo | None:
@@ -594,6 +626,121 @@ class _ToolCall:
         )
 
 
+_SIMULATE_TIMEOUT_S = 30
+# 501: no simulator model, a retry cannot succeed. 502: the model call failed and was charged.
+_SIMULATE_NO_RETRY = frozenset({501, 502})
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer, not a new request: the run token goes to RATEL_BASE_URL only."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_simulator_opener = urllib.request.build_opener(_NoRedirect)
+
+
+class _Simulated:
+    """The fake handler of `simulate`. `tool` calls `ask` with the call in place of the fake."""
+
+    def __init__(self, description: str | None, schema: Any) -> None:
+        self.description = description
+        self.schema = schema
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        raise TypeError("ratel: simulate() is a fake handler: pass it as fake= of tool()")
+
+    def ask(self, call: _ToolCall) -> Any:
+        base = os.environ.get("RATEL_BASE_URL", "").strip()
+        token = os.environ.get("RATEL_API_KEY", "").strip()
+        run_id = call.scope.info.run_id
+        if not base or not token or not run_id:
+            raise ToolCallError(
+                "no_simulator",
+                f"The tool {call.name} asks Ratel's simulator, which answers only inside a "
+                "Ratel run (RATEL_BASE_URL and RATEL_API_KEY set).",
+            )
+        url = f"{base.rstrip('/')}/sandbox-runs/{urllib.parse.quote(run_id, safe='')}/simulate"
+        body: dict[str, Any] = {"tool": call.name, "args": call.args}
+        if self.schema is not None:
+            body["schema"] = self.schema
+        if self.description is not None:
+            body["description"] = self.description
+        status, answer = _post_with_retry(url, token, _dumps(body).encode(), call.name)
+        if 200 <= status < 300 and isinstance(answer, dict) and "result" in answer:
+            return answer["result"]
+        message = answer.get("message") if isinstance(answer, dict) else None
+        reason = message if isinstance(message, str) else f"Ratel's simulator answered {status}."
+        code = "simulator_budget" if status == 429 else "simulator_failed"
+        raise ToolCallError(code, f"The tool {call.name} was not simulated: {reason}")
+
+
+def _post_with_retry(url: str, token: str, body: bytes, name: str) -> tuple[int, Any]:
+    """POST `body`; one retry after a network error, a timeout or a 5xx other than 501 and 502."""
+    failure: BaseException | None = None
+    for attempt in range(2):
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
+        )
+        # The limit covers the whole request: the socket timeout alone limits each read.
+        deadline = time.monotonic() + _SIMULATE_TIMEOUT_S
+        try:
+            with _simulator_opener.open(request, timeout=_SIMULATE_TIMEOUT_S) as response:
+                return response.status, _read_json(_read_before(response, deadline))
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or error.code in _SIMULATE_NO_RETRY or attempt == 1:
+                try:
+                    raw = _read_before(error, deadline)
+                except OSError:
+                    raw = b""
+                return error.code, _read_json(raw)
+            failure = error
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
+            failure = error
+    raise ToolCallError("simulator_failed", f"The tool {name} was not simulated: {failure}")
+
+
+def _read_before(stream: Any, deadline: float) -> bytes:
+    """Read the whole body of `stream`, or raise `TimeoutError` when `deadline` comes first."""
+    sock = _socket_of(stream)
+    chunks: list[bytes] = []
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Ratel's simulator did not answer in time.")
+        # http.client closes the socket once the whole body is in: fileno() is then -1.
+        if sock is not None and sock.fileno() != -1:
+            sock.settimeout(remaining)
+        chunk = stream.read1(65536)
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+
+
+def _socket_of(stream: Any) -> socket.socket | None:
+    """The socket under an HTTP response (HTTPError -> HTTPResponse -> reader -> SocketIO)."""
+    for _ in range(5):
+        if isinstance(stream, socket.socket):
+            return stream
+        stream = (
+            getattr(stream, "fp", None)
+            or getattr(stream, "raw", None)
+            or getattr(stream, "_sock", None)
+        )
+    return None
+
+
+def _read_json(raw: bytes) -> Any:
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None
+
+
 def _refuse_without_scope(name: str) -> None:
     """Fail a call with no run scope while a server is open. With no server, do nothing."""
     if _open_servers == 0:
@@ -619,6 +766,8 @@ def _answer_sync(
         return call.fixture_result()
     if fake is None:
         raise call.no_fake()
+    if isinstance(fake, _Simulated):
+        return fake.ask(call)
     return fake(*args, **kwargs)
 
 
@@ -635,6 +784,9 @@ async def _answer_async(
         return call.fixture_result()
     if fake is None:
         raise call.no_fake()
+    if isinstance(fake, _Simulated):
+        # The request blocks: it runs on a thread, with the scope of the run.
+        return await asyncio.to_thread(contextvars.copy_context().run, fake.ask, call)
     return await fake(*args, **kwargs)
 
 

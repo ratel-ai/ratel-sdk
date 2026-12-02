@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **`VCS_REF_HEAD_REVISION` and `COMMIT_ENV_VARS`.** The attribute `vcs.ref.head.revision` names the commit that produced the running code, and the environment variables that give it, in priority order.
+
 ## [0.5.1] - 2026-11-22
 
 ### Changed

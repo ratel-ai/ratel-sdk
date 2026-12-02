@@ -61,6 +61,12 @@ caller. Shutdown is terminal: OTel's global provider is set once per process, so
 still produces the actionable processor-composition error, including when it wins a registration
 race.
 
+`init()` also puts the running commit on the resource as `vcs.ref.head.revision`, so the Ratel
+Platform links each trace to the commit that produced it. It reads the first of `RATEL_COMMIT`,
+`GITHUB_SHA`, `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
+`HEROKU_SLUG_COMMIT` and `SOURCE_VERSION` that holds 7 to 40 hex characters. With none set, nothing
+new is sent.
+
 A complete, offline-runnable version (console exporter + a `ratel.search` → `execute_tool` trace)
 is in [`examples/telemetry-python`](https://github.com/ratel-ai/ratel-sdk/tree/main/examples/telemetry-python).
 
@@ -84,6 +90,9 @@ logger_provider = LoggerProvider()
 logger_provider.add_log_record_processor(ratel_log_record_processor())
 _logs.set_logger_provider(logger_provider)
 ```
+
+On this path Ratel adds no commit: put `vcs.ref.head.revision` on your own `Resource` (for example
+`Resource.create({"vcs.ref.head.revision": commit})` with `commit = ratel_ai_telemetry.otlp.commit_from_env()`, when it is not `None`).
 
 Pass `span_filter=lambda _s: True` or `log_filter=lambda _r: True` (or your own predicates)
 to override the defaults. `ratel_span_exporter()` and `ratel_log_exporter()` are the bare OTLP

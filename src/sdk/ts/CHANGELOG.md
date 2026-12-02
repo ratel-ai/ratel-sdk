@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 
 - **`User-Agent` on each request to Ratel.** The Platform clients, the Tool Picker, the publishers, intent graph sync and the OTLP exporters send `ratel-sdk-ts/<version> node/<major>` to the Ratel base URL (the exporters put it in front of their own token). A request to another host does not carry it. `PlatformConfig.userAgent` sets another value.
+- **`RatelSpanProcessor` stamps the running commit on each span as `vcs.ref.head.revision`.** It reads the first of `RATEL_COMMIT`, `GITHUB_SHA`, `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_SLUG_COMMIT` and `SOURCE_VERSION` that holds 7 to 40 hex characters. With none set, nothing new is sent. `commitFromEnv()` is exported from `@ratel-ai/sdk/otel`.
 
 ## [0.15.0] - 2026-11-29
 

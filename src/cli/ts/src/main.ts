@@ -2,6 +2,7 @@ import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import type { Docker } from "./docker.js";
 import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
 import { evalCommand } from "./eval/command.js";
+import { init, initReport } from "./init.js";
 import { push, pushExit, pushReport } from "./push.js";
 import { failureReport, localExit, remoteExit, runLocal, runRemote, runReport } from "./run.js";
 
@@ -12,14 +13,18 @@ export interface MainIo {
   stderr: (text: string) => void;
   docker: Docker;
   sleep: (ms: number) => Promise<void>;
+  /** The folder of the command. Default: the folder of the process. */
+  cwd?: string;
 }
 
 export const USAGE = `Usage:
-  ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds] [--json]
+  ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds]
+             [--ci] [--json]
   ratel run --local [-f ratel.yaml] [--image ref] [--input json|@file] [--param name=value]...
                     [--tool name=mode]... [--fixtures @file] [--json]
   ratel run [-f ratel.yaml] [--version id] [--input json|@file] [--param name=value]...
             [--tool name=mode]... [--json]
+  ratel init --ci [-f ratel.yaml] [--force] [--print-prompt] [--json]
   ratel eval run --help
   ratel eval baseline pin <experiment-id> [--json]
 
@@ -30,6 +35,13 @@ Environment:
   RATEL_API_KEY   a project key of Ratel (push, run without --local)
   RATEL_BASE_URL  the API root of Ratel, with /api/v1 (default https://app.ratel.sh/api/v1)
 
+--ci, in a GitHub Actions job, also sends the repository, the branch, the pull request, the base
+commit and the diff, so Ratel runs the evals the change touches.
+
+init --ci writes .github/workflows/ratel.yml for the ratel.yaml of -f (from the root of the
+repository). It does not replace a file without --force. --print-prompt prints the setup prompt
+for a coding agent in place of the workflow.
+
 Exit codes: 0 ok, 1 the agent failed, 2 usage or ratel.yaml, 3 Ratel refused, 4 Docker or Ratel unavailable.
 `;
 
@@ -38,6 +50,7 @@ const OPTIONS = {
   image: { type: "string" },
   platform: { type: "string", default: "linux/amd64" },
   "no-wait": { type: "boolean" },
+  ci: { type: "boolean" },
   timeout: { type: "string" },
   json: { type: "boolean" },
   local: { type: "boolean" },
@@ -46,6 +59,8 @@ const OPTIONS = {
   tool: { type: "string", multiple: true, default: [] as string[] },
   fixtures: { type: "string" },
   version: { type: "string" },
+  force: { type: "boolean" },
+  "print-prompt": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } satisfies ParseArgsOptionsConfig;
 
@@ -78,6 +93,17 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
   };
 
   try {
+    if (command === "init") {
+      const result = init({
+        ci: values.ci === true,
+        file: values.file,
+        force: values.force === true,
+        printPrompt: values["print-prompt"] === true,
+        cwd: io.cwd ?? process.cwd(),
+      });
+      io.stdout(values.json ? `${JSON.stringify(result)}\n` : initReport(result));
+      return EXIT.ok;
+    }
     if (command === "push") {
       const timeout = values.timeout === undefined ? 900 : Number(values.timeout);
       if (!Number.isFinite(timeout) || timeout <= 0)
@@ -89,6 +115,7 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
           platform: values.platform,
           wait: !values["no-wait"],
           timeoutMs: timeout * 1000,
+          ci: values.ci === true,
         },
         commandIo,
       );

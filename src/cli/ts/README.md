@@ -47,7 +47,8 @@ command with its place and its JSON path, for example
 ## `ratel push`
 
 ```
-ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds] [--json]
+ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds]
+           [--ci] [--json]
 ```
 
 1. Reads and checks `ratel.yaml`, then checks Docker and `RATEL_API_KEY`.
@@ -67,7 +68,70 @@ smoke check fails, it prints the contract error and the container logs.
 | `--platform` | The platform of the build (default `linux/amd64`) |
 | `--no-wait` | Do not wait for the smoke check |
 | `--timeout` | The longest wait for the smoke check, in seconds (default 900) |
+| `--ci` | In a GitHub Actions job: also send the repository, the branch, the pull request, the base commit and the diff (below) |
 | `--json` | Print one JSON document: the version, `image`, `git`, `bundle`, `smoke` and `url` |
+
+### `ratel push --ci` in GitHub Actions
+
+Run `ratel push --ci` on each push and pull request, and each commit becomes a version on Ratel.
+Ratel reads the diff to run the evals that the change touches. `ratel init --ci` (below) writes the
+workflow: [`templates/ratel.yml`](templates/ratel.yml).
+
+`--ci` reads the job's environment (`GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH`,
+`GITHUB_REPOSITORY_ID`, `GITHUB_REPOSITORY`, `GITHUB_HEAD_REF`, `GITHUB_REF_NAME`) and adds these
+to `git`:
+
+| Field | A pull request | A push |
+|---|---|---|
+| `repository` | `{ id, fullName }` | the same |
+| `branch` | its head branch | the pushed branch |
+| `pullRequest` | its number | `null` |
+| `baseCommit` | its base | the branch's previous head (`null` for a new branch) |
+| `title`, `author` | its title and author | the commit's first line, the pusher |
+| `diff` | `git diff <baseCommit>...<commit>` | the same |
+
+- **Too large:** a diff over 512 KiB, as it is in the JSON body, is left out, with `diffTruncated: true`.
+- **Tags:** a push of a tag is a usage error: `--ci` pushes branches.
+- **No base:** with no base, or a base git does not have (a shallow clone), there is no diff, and
+  Ratel runs every eval.
+- **Merge commits:** a pull request's job must check out the pull request's head, not the merge
+  commit GitHub checks out by default (`ref:` above). `--ci` stops with a usage error otherwise.
+  A push's job must check out the pushed commit (`github.sha`), for the same reason.
+- **Forks:** GitHub gives no secrets to a fork's workflow, so a fork's pull request cannot push. The workflow of `ratel init --ci` skips it.
+- **Outside Actions:** `--ci` anywhere else is a usage error, and nothing is built.
+
+## `ratel init --ci`
+
+```
+ratel init --ci [-f ratel.yaml] [--force] [--print-prompt] [--json]
+```
+
+Run it from the root of the repository. It writes `.github/workflows/ratel.yml` from
+[`templates/ratel.yml`](templates/ratel.yml), with the path of `-f` in `RATEL_CONFIG`. The workflow
+has two jobs:
+
+| Job | When | Command |
+|---|---|---|
+| `push` | Each pull request and each push to `main` | `ratel push --ci --json -f "$RATEL_CONFIG"` |
+| `evals` | Each push to `main`, after `push` | `ratel eval run --version <the pushed version> --compare-baseline -f "$RATEL_CONFIG"` |
+
+Both jobs read the secret `RATEL_API_KEY` of the repository. The workflow reads the code only
+(`permissions: contents: read`) and runs one workflow of a branch at a time, so the evals of a
+commit on `main` run on the version that this commit pushed. A pull request from a fork or from
+Dependabot gets no secrets, so the `push` job skips it. The `evals` job is a CI check: a
+regression from the baseline fails it. It is separate from the before/after that Ratel runs on a
+pull request.
+
+- **An existing file:** the command does not replace `.github/workflows/ratel.yml` (also a symlink),
+  and does not write it next to an existing `.github/workflows/ratel.yaml`. Add `--force`.
+- **Outside the root:** in a git repository, run it from the root: GitHub reads only the root's
+  `.github/workflows`. A `-f` outside the folder of the command is a usage error.
+- **Paths:** the path of `ratel.yaml` may hold letters, digits, spaces and `. _ / -` only. GitHub
+  would read `${{` as an expression, and a shell would read `$` and quotes.
+- **`--print-prompt`:** prints [`templates/setup-prompt.md`](templates/setup-prompt.md) with the
+  folder of `-f`, and writes nothing. Give the text to a coding agent: it writes `ratel.yaml` and
+  the Dockerfile, exposes the agent with `serve()`, adds the workflow and checks it with
+  `ratel run --local`.
 
 ## `ratel run --local`
 

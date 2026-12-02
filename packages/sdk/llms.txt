@@ -299,7 +299,11 @@ and `POST /ratel/run` with `{output, toolCalls, usage?}`. It validates the reque
 `tool(name, {execute, fake})`: the request sets its mode. `simulated` (the default) answers from
 `fake` (no `fake`: the call fails with `no_fake`), `recorded` answers from the fixture with the same
 normalized arguments (none: `no_fixture`), `live` runs `execute`. Outside a run, a tool runs
-`execute`. `currentRun()` gives the run id and the traceparent, and `recordUsage()` adds model usage.
+`execute`. `fake: simulate({description?, schema?})` lets Ratel answer a simulated call: it posts
+`{tool, args, schema, description}` to `$RATEL_BASE_URL/sandbox-runs/<runId>/simulate` with the run
+token `$RATEL_API_KEY` (Ratel sets both in each run), and Ratel answers from a recorded call with the
+same arguments or from its model. A 429 fails the call with `simulator_budget`; outside a run or
+without the variables, `no_simulator`; other failures, `simulator_failed` (30 s, one retry). `currentRun()` gives the run id and the traceparent, and `recordUsage()` adds model usage.
 Values of the secrets in `$RATEL_SECRET_NAMES` are redacted from each response. Configuration lives in
 `ratel.yaml`, not in code: there is no `defineSandbox` and no `ratel.sandbox.ts`. A command-mode image
 needs no SDK: it reads the request on stdin and writes JSON on stdout.
@@ -312,6 +316,8 @@ copy `serve.py` alone. `serve(run)` blocks and answers on `$PORT` (default 8080)
 `run(args)` gets one `RunArgs` (`input`, `params`, `tools`, `run_id`, `traceparent`) and can be sync
 or async. Wrap each tool with `tool(name, execute=..., fake=...)`: call it with keyword arguments or
 one mapping. An async `execute` makes an async tool, and its `fake` must be async too.
+`fake=simulate(description=, schema=)` asks Ratel's simulator, as in TypeScript, for a sync or an
+async tool.
 `current_run()`, `record_usage(input_tokens=, output_tokens=, cost_usd=)`, `start_server()` (a
 background server for tests) and `validate_run_request()` complete it. Example:
 `examples/sandbox-python-agent`.

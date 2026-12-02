@@ -1,4 +1,4 @@
-import { recordUsage, serve, tool } from "@ratel-ai/sdk/serve";
+import { recordUsage, serve, simulate, tool } from "@ratel-ai/sdk/serve";
 import { answer } from "./support-agent.js";
 import { flush, parentOf } from "./telemetry.js";
 import { lookupOrder, refundOrder } from "./tools.js";
@@ -7,10 +7,14 @@ type OrderArgs = { order_id: string };
 
 /**
  * The tools with their modes. ratel.yaml sets the mode of each run: `refund_order` is simulated,
- * so a run on Ratel answers from `fake` and the real refund never runs.
+ * so a run on Ratel answers from `fake` and the real refund never runs. `lookup_order` is live;
+ * set it to `simulated` and Ratel's simulator answers it from recorded calls and a model.
  */
 const tools = {
-  lookup_order: tool<OrderArgs, unknown>("lookup_order", { execute: lookupOrder, fake: lookupOrder }),
+  lookup_order: tool<OrderArgs, unknown>("lookup_order", {
+    execute: lookupOrder,
+    fake: simulate({ description: "Reads one order." }),
+  }),
   refund_order: tool<OrderArgs, unknown>("refund_order", {
     execute: refundOrder,
     fake: ({ order_id }) => ({ order_id, status: "refunded" }),

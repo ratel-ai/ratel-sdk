@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 
 - Each request to Ratel (`push`, `run`, `eval`) sends `User-Agent: ratel-cli/<version> node/<major>`. An upload to a storage host does not carry it.
+- `ratel init --ci [-f ratel.yaml] [--force] [--print-prompt]`: write `.github/workflows/ratel.yml` from `templates/ratel.yml` (a `push` job with `ratel push --ci` on each pull request and push to main, which skips fork and Dependabot pull requests, and an `evals` job with `ratel eval run --compare-baseline` on main, on the version that the commit pushed), or print `templates/setup-prompt.md` for a coding agent. It does not replace an existing workflow without `--force`. The templates ship in the package.
 - `ratel push`: validate `ratel.yaml`, build (or take) the Docker image of an agent, upload it to Ratel as a gzip tarball with the parsed `ratel.yaml`, and wait for the smoke check of the version.
 - `ratel run --local`: start the image with local Docker and send one request per the run contract `protocol/sandbox/v1` (HTTP mode or command mode). A contract error prints the container logs and the exact error.
 - `ratel run`: run the newest ready version of the agent on Ratel and print the output.
