@@ -9,6 +9,7 @@
  * loads without the native addon.
  */
 
+import { REGISTRY_BUSY_MESSAGE } from "../artifact-source-warm.js";
 import type { RankFn, SearchMethod } from "../catalog.js";
 import type { IntentGraph } from "../registry.js";
 import { type PlatformConfig, resolvePlatformConfig } from "./config.js";
@@ -112,6 +113,11 @@ export interface RatelPlatformHost {
       graph: IntentGraph,
       options?: { learn?: boolean; graphKey?: string },
     ): void;
+    /**
+     * Run `callback` when the registry's native work in flight settles; `false` when
+     * none is in flight. Lets a graph refused as "registry busy" be adopted at once.
+     */
+    onRegistryIdle?(callback: () => void): boolean;
   };
 }
 
@@ -186,11 +192,13 @@ function connectRatelPlatform(
       return verifier.verify();
     },
     ready: () => settled([platformDefinitionsReady(host), intentGraph.loaded]),
-    flush: () => settled([attachment?.flush(), intentGraph.loaded.then((sync) => sync?.flush())]),
+    flush: () => settled([attachment?.flush(), intentGraph.sync.then((sync) => sync?.flush())]),
     close: () => {
+      // Stop a pending graph adoption first, so shutdown never waits on a busy registry.
+      intentGraph.adoption.close();
       closing ??= settled([
         attachment?.close(),
-        intentGraph.loaded.then((sync) => sync?.close()),
+        intentGraph.sync.then((sync) => sync?.close()),
         verifier?.close(),
       ]);
       return closing;
@@ -241,6 +249,15 @@ function startEvents(
   });
 }
 
+/** The intent graph feature of one runtime. */
+interface StartedIntentGraph {
+  /** The sync, or `undefined` when it is off or did not start. Never rejects. */
+  readonly sync: Promise<IntentGraphSync | undefined>;
+  /** The sync, once its first graph has also been adopted by the tool catalog (or given up). Never rejects. */
+  readonly loaded: Promise<IntentGraphSync | undefined>;
+  readonly adoption: GraphAdoption;
+}
+
 /**
  * Start intent graph sync for the tool catalog. Once the graph loads, the tool
  * catalog ranks with it, and again with each graph Platform replaces it with. A sync
@@ -251,46 +268,162 @@ function startIntentGraph(
   options: RatelPlatformConfig,
   shared: PlatformConfig,
   sourceId: { sourceId?: string },
-): { loaded: Promise<IntentGraphSync | undefined> } {
+): StartedIntentGraph {
   if (options.intentGraph === undefined || options.intentGraph === false) {
-    return { loaded: Promise.resolve(undefined) };
+    const off = Promise.resolve(undefined);
+    return { sync: off, loaded: off, adoption: new GraphAdoption(() => {}) };
   }
   const tuning = typeof options.intentGraph === "object" ? options.intentGraph : {};
   const consume = tuning.mode === "consume";
-  const rank = (graph: IntentGraph): void => {
+  const adoption = new GraphAdoption((graph) => {
     host.tools.experimentalEnableAdaptiveRanking(
       graph,
       consume ? { learn: false, graphKey: "platform" } : {},
     );
-  };
-  const loaded = attachIntentGraphSync(
+  }, host.tools.onRegistryIdle?.bind(host.tools));
+  const sync = attachIntentGraphSync(
     { events: host.events },
     {
       ...tuning,
       ...shared,
       ...sourceId,
       onReplaced: (graph) => {
-        rank(graph);
+        adoption.adopt(graph);
         tuning.onReplaced?.(graph);
       },
     },
   ).then(
-    (sync) => {
-      if (sync.status !== "disabled") rank(sync.graph);
-      return sync;
-    },
+    (started) => started,
     (error: unknown) => {
-      warnIntentGraphFailure(error);
+      warnIntentGraphFailure("intent graph sync did not start", error);
       return undefined;
     },
   );
-  return { loaded };
+  const loaded = sync.then(async (started) => {
+    if (started !== undefined && started.status !== "disabled") {
+      adoption.adopt(started.graph);
+      await adoption.settled();
+    }
+    return started;
+  });
+  return { sync, loaded, adoption };
 }
 
-function warnIntentGraphFailure(error: unknown): void {
+/** How long adoption waits for a busy registry before it keeps the previous graph. */
+const ADOPTION_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Hands the graph the sync holds to the tool catalog's ranking. The catalog refuses
+ * a new graph with "registry busy" while one of its native dense operations (a
+ * semantic or hybrid register or search, an artifact warm) runs, and must not block
+ * the JavaScript thread waiting for it. A refused graph is adopted the moment that
+ * work settles (`onRegistryIdle`), before the code that awaited it resumes, so
+ * back-to-back requests cannot starve it. The pending native work keeps the
+ * process alive meanwhile, so the wait needs no timer of its own.
+ *
+ * Only the newest graph waits: a newer graph replaces an older one still waiting,
+ * so a stale graph is never adopted. One wait registers one idle callback however
+ * many graphs replace each other. One deadline bounds `settled()` (so `ready()`),
+ * and a replacement does not extend it: when it passes, adoption warns that ranking
+ * keeps the previous graph for now, and the graph still waits, so the registry's
+ * next idle moment adopts it. On any error other than "registry busy", adoption
+ * warns and keeps the previous graph. `close()` cancels the wait.
+ */
+class GraphAdoption {
+  readonly #rank: (graph: IntentGraph) => void;
+  readonly #onIdle: ((callback: () => void) => boolean) | undefined;
+  #waiting: IntentGraph | undefined;
+  #idleCallbackArmed = false;
+  #deadline: ReturnType<typeof setTimeout> | undefined;
+  /** The current wait outlived the deadline: `settled()` no longer waits for it. */
+  #pastDeadline = false;
+  #closed = false;
+  #settled: (() => void)[] = [];
+
+  constructor(rank: (graph: IntentGraph) => void, onIdle?: (callback: () => void) => boolean) {
+    this.#rank = rank;
+    this.#onIdle = onIdle;
+  }
+
+  /** Rank with `graph` now, or once the registry's work settles. Never throws. */
+  adopt(graph: IntentGraph): void {
+    if (this.#closed || graph === this.#waiting) return;
+    this.#waiting = graph;
+    this.#attempt();
+  }
+
+  /** Resolves when no graph waits: it was adopted, given up, or the adoption closed. */
+  settled(): Promise<void> {
+    if (this.#waiting === undefined || this.#pastDeadline) return Promise.resolve();
+    return new Promise((resolve) => this.#settled.push(resolve));
+  }
+
+  /** Cancel a waiting graph and ignore every later one. Idempotent. */
+  close(): void {
+    this.#closed = true;
+    this.#settle();
+  }
+
+  #attempt(): void {
+    const graph = this.#waiting;
+    if (this.#closed || graph === undefined) return;
+    try {
+      this.#rank(graph);
+    } catch (error) {
+      if (isRegistryBusy(error) && this.#waitForRegistry(error)) return;
+      warnIntentGraphFailure(ADOPTION_FAILED, error);
+    }
+    this.#settle();
+  }
+
+  /** Retry once the registry's work settles; `false` when no work is running to wait for. */
+  #waitForRegistry(error: unknown): boolean {
+    if (!this.#idleCallbackArmed) {
+      const armed = this.#onIdle?.(() => {
+        this.#idleCallbackArmed = false;
+        this.#attempt();
+      });
+      if (!armed) return false;
+      this.#idleCallbackArmed = true;
+    }
+    if (this.#deadline === undefined && !this.#pastDeadline) {
+      this.#deadline = setTimeout(() => {
+        this.#deadline = undefined;
+        this.#pastDeadline = true;
+        warnIntentGraphFailure(ADOPTION_DELAYED, error);
+        this.#release();
+      }, ADOPTION_TIMEOUT_MS);
+      this.#deadline.unref?.();
+    }
+    return true;
+  }
+
+  #settle(): void {
+    if (this.#deadline !== undefined) clearTimeout(this.#deadline);
+    this.#deadline = undefined;
+    this.#waiting = undefined;
+    this.#pastDeadline = false;
+    this.#release();
+  }
+
+  #release(): void {
+    for (const resolve of this.#settled.splice(0)) resolve();
+  }
+}
+
+const ADOPTION_FAILED =
+  "the tool catalog did not adopt the intent graph; ranking keeps the previous graph";
+const ADOPTION_DELAYED =
+  "the tool catalog has not adopted the intent graph yet; ranking keeps the previous graph until the registry's work settles";
+
+function isRegistryBusy(error: unknown): boolean {
+  return error instanceof Error && error.message === REGISTRY_BUSY_MESSAGE;
+}
+
+function warnIntentGraphFailure(what: string, error: unknown): void {
   try {
     console.warn(
-      `[ratel-platform] intent graph sync did not start: ${error instanceof Error ? error.message : String(error)}`,
+      `[ratel-platform] ${what}: ${error instanceof Error ? error.message : String(error)}`,
     );
   } catch {
     // Console diagnostics stay fail-open.

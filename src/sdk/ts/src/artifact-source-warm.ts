@@ -1,5 +1,5 @@
-/** Must stay identical to native `REGISTRY_BUSY_MESSAGE`. */
-const REGISTRY_BUSY_MESSAGE =
+/** Must stay identical to native `REGISTRY_BUSY_MESSAGE`. @internal */
+export const REGISTRY_BUSY_MESSAGE =
   "registry busy; await the active operation before registering more items";
 
 const artifactOperations = new WeakMap<object, number>();

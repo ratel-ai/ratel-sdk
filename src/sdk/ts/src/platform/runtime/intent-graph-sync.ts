@@ -152,10 +152,8 @@ export async function attachIntentGraphSync(
   // A missing/incompatible peer is a caller setup error, not a Platform
   // connectivity failure — this is the one path allowed to reject; every
   // failure past this point is fail-open.
-  const IntentGraphCtor = await loadIntentGraph();
-
-  const enabled = platformSwitchOn("intentGraph");
-  if (!enabled) {
+  if (!platformSwitchOn("intentGraph")) {
+    const IntentGraphCtor = await loadIntentGraph();
     return {
       graph: new IntentGraphCtor(),
       status: "disabled",
@@ -185,6 +183,29 @@ export async function attachIntentGraphSync(
   const randomImpl = options.random ?? Math.random;
   const onReplaced = options.onReplaced;
   const onError = options.onError;
+
+  // Subscribe before the first await. The native subscribe takes the registry's
+  // write lock and refuses ("registry busy") while a dense operation is in
+  // flight, and `ratel({ platform })` calls this synchronously during
+  // construction, before the caller can start a register. Subscribing after the
+  // await below raced that register on semantic and hybrid cores, and the sync
+  // never started. The options above are resolved first, so the peer load is the
+  // only failure left while the subscription is held. Batches that arrive before
+  // the loop is wired are dropped, as `onEventsBatch` drops them before the first load.
+  let forwardBatch: ((batch: readonly RuntimeEvent[]) => void) | undefined;
+  const subscription =
+    mode === "push" ? catalog.events.subscribe((batch) => forwardBatch?.(batch)) : undefined;
+  let IntentGraphCtor: typeof IntentGraphType;
+  try {
+    IntentGraphCtor = await loadIntentGraph();
+  } catch (error) {
+    try {
+      subscription?.unsubscribe();
+    } catch {
+      // The setup error is the one to report.
+    }
+    throw error;
+  }
 
   let graph: IntentGraphType = new IntentGraphCtor();
   let status: IntentGraphSyncStatus = "syncing";
@@ -792,7 +813,7 @@ export async function attachIntentGraphSync(
     clearNextAttemptTimer();
   }
 
-  const subscription = mode === "push" ? catalog.events.subscribe(onEventsBatch) : undefined;
+  forwardBatch = onEventsBatch;
   // The initial load is just the first attempt of the same load-retry/save loop:
   // on failure it arms a background retry and resolves anyway, so the caller
   // is never blocked waiting on Platform (see runLoadRetryOnce for outcomes).

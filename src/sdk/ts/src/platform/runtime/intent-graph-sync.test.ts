@@ -1898,3 +1898,45 @@ describe("attachIntentGraphSync config resolution", () => {
     expect(request.url).toBe("https://graph.test/custom?source=billing-agent");
   });
 });
+
+describe("attachIntentGraphSync event subscription", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("push mode subscribes before its first await", async () => {
+    vi.stubEnv("RATEL_PLATFORM_INTENT_GRAPH", "");
+    const catalog = new FakeCatalog();
+    const fetchImpl = (async () =>
+      jsonResponse({ error: "not_found" }, { status: 404 })) as typeof fetch;
+
+    // `ratel({ platform })` calls this synchronously, before the caller can start a
+    // dense register that would make the native subscribe refuse as "registry busy".
+    const pending = attachIntentGraphSync(catalog, { apiKey: "rtl_test", fetch: fetchImpl });
+    expect(catalog.subscribeCount).toBe(1);
+
+    const sync = await pending;
+    await sync.close();
+    expect(catalog.unsubscribed).toBe(true);
+  });
+
+  it("an invalid option throws before it subscribes, so nothing is left subscribed", async () => {
+    vi.stubEnv("RATEL_PLATFORM_INTENT_GRAPH", "");
+    const catalog = new FakeCatalog();
+
+    await expect(
+      attachIntentGraphSync(catalog, { apiKey: "rtl_test", sourceId: 42 as unknown as string }),
+    ).rejects.toThrow(TypeError);
+    expect(catalog.subscribeCount).toBe(0);
+  });
+
+  it("subscribes to nothing when RATEL_PLATFORM_INTENT_GRAPH=off", async () => {
+    vi.stubEnv("RATEL_PLATFORM_INTENT_GRAPH", "off");
+    const catalog = new FakeCatalog();
+
+    const sync = await attachIntentGraphSync(catalog, { apiKey: "rtl_test" });
+
+    expect(sync.status).toBe("disabled");
+    expect(catalog.subscribeCount).toBe(0);
+  });
+});

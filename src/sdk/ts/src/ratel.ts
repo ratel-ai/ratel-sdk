@@ -14,6 +14,7 @@ import {
   type EmbeddingSpec,
   type ExecutableTool,
   type InputValidator,
+  onToolCatalogIdle,
   type RankFn,
   type RerankerConfig,
   runToolInvocation,
@@ -691,7 +692,15 @@ export function ratel(config: RatelConfig = {}): Ratel {
     }
     return factsCatalog;
   };
-  const platform = platformSetup?.connect({ events, catalog: runtimeCatalog, tools: catalog });
+  const platform = platformSetup?.connect({
+    events,
+    catalog: runtimeCatalog,
+    tools: {
+      experimentalEnableAdaptiveRanking: (graph, options) =>
+        catalog.experimentalEnableAdaptiveRanking(graph, options),
+      onRegistryIdle: (callback) => onToolCatalogIdle(catalog, callback),
+    },
+  });
   // Only a core made with `platform` has the key, so a core without it keeps its keys.
   // An absent key reads as `undefined`, which is the type of `platform` for that core.
   const platformSlot = (platform === undefined ? {} : { platform }) as {

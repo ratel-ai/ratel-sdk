@@ -11,7 +11,7 @@ import {
   type ExperimentalEmbeddingArtifact,
   resolveEmbeddingArtifact,
 } from "./embedding-artifact.js";
-import { type IntentGraph, ToolRegistry } from "./registry.js";
+import { type IntentGraph, onToolRegistryIdle, ToolRegistry } from "./registry.js";
 import type { RuntimeEvent, RuntimeEventsOptions } from "./runtime-events.js";
 import { newRuntimeEventId } from "./runtime-events.js";
 import {
@@ -693,6 +693,18 @@ export interface ToolCatalogOptions {
   rerankerDepth?: number;
 }
 
+const catalogRegistries = new WeakMap<ToolCatalog, ToolRegistry>();
+
+/**
+ * @internal Run `callback` once the native operations the catalog's registry has
+ * running settle (when a write it refused as "registry busy" can run), or return
+ * `false` when none is running. Not exported from the package entry points.
+ */
+export function onToolCatalogIdle(catalog: ToolCatalog, callback: () => void): boolean {
+  const registry = catalogRegistries.get(catalog);
+  return registry === undefined ? false : onToolRegistryIdle(registry, callback);
+}
+
 /**
  * In-process catalog of executable tools, ranked by the native Rust registry.
  * The SDK's central surface: {@link ToolCatalog.register} tools (or ingest an
@@ -759,6 +771,7 @@ export class ToolCatalog {
       { reranker: options.reranker },
     );
     this.embeddingArtifact = options.experimentalEmbeddingArtifact;
+    catalogRegistries.set(this, this.registry);
     if (options.trace) {
       this.registry.setTraceSink(options.trace);
     }
