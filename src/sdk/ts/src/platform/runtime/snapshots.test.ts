@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DeliveryStatus } from "./delivery-status.js";
 import { CatalogSnapshotsPublisher } from "./snapshots.js";
 
 describe("CatalogSnapshotsPublisher", () => {
@@ -493,6 +494,34 @@ describe("CatalogSnapshotsPublisher", () => {
       eventId: null,
       reason: "catalog snapshot for worker-a failed after retries",
     });
+  });
+
+  it("reports a final network failure after an earlier retryable HTTP response", async () => {
+    const rejected: Array<{ eventId: string | null; reason: string }> = [];
+    const deliveryStatus = new DeliveryStatus({ warnOnFailure: false });
+    const fetchImpl = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new Error("connection reset")) as typeof fetch;
+    const publisher = new CatalogSnapshotsPublisher({
+      apiKey: "rtl_test",
+      fetch: fetchImpl,
+      retry: { maxAttempts: 2 },
+      sleep: async () => {},
+      deliveryStatus,
+      onRejected: (items) => rejected.push(...items),
+    });
+
+    publisher.publish({ source_id: "worker-a", tools: [tool("weather")] });
+    await publisher.flush();
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(deliveryStatus.snapshot().snapshots["worker-a"]).toMatchObject({
+      lastOutcome: { kind: "network", status: null },
+    });
+    expect(rejected).toEqual([
+      { eventId: null, reason: "catalog snapshot for worker-a failed after retries" },
+    ]);
   });
 
   it("skips unchanged canonical hashes and publishes changed replacements unconditionally", async () => {

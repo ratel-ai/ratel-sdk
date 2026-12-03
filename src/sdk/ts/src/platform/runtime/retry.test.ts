@@ -2,6 +2,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRetryConfig, requestWithRetry, sleep, withKeepAlive } from "./retry.js";
 
 describe("requestWithRetry", () => {
+  it("does not return an earlier HTTP response when the final attempt has no response", async () => {
+    const request = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new Error("connection reset"));
+
+    const response = await requestWithRetry(
+      request,
+      createRetryConfig({ maxAttempts: 2, random: () => 0 }),
+      async () => {},
+    );
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(response).toBeUndefined();
+  });
+
   it("returns redirects without retrying", async () => {
     const request = vi.fn(async () => new Response(null, { status: 302 }));
 
