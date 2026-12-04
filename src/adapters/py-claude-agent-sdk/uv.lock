@@ -1087,7 +1087,7 @@ wheels = [
 
 [[package]]
 name = "ratel-ai"
-version = "0.15.0"
+version = "0.16.0"
 source = { directory = "../../sdk/python" }
 dependencies = [
     { name = "ratel-ai-telemetry" },
