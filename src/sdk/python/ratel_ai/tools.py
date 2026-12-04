@@ -226,6 +226,7 @@ def ratel_tools(
     *,
     agent: str | None = None,
     fakes: Sequence[ToolFake] = (),
+    send_now: bool = False,
 ) -> Any:
     """Wrap the tools where an agent's tools come together, for adapter authors.
 
@@ -241,6 +242,9 @@ def ratel_tools(
         fakes: Fakes for mode `simulated`, from `fake`. They win over the run's fakes. Without
             either, a simulated call asks Ratel's simulator in a Ratel sandbox, and fails with
             `no_fake` elsewhere.
+        send_now: Send the catalog now, also outside a run (once per change). An adapter sets it
+            where it wraps on the agent's call path (each run or step), so an agent whose tools
+            are never called still has a catalog. Never at import.
     """
     hook_adapter = cast("ToolsAdapter[Any]", adapter or _FUNCTIONS)
     given = _FakeTable(fakes)
@@ -270,7 +274,7 @@ def ratel_tools(
         result: Any = {key: hook(value, key) for key, value in tools.items()}
     else:
         result = [hook(value, None) for value in tools]
-    if _scope.get() is not None:
+    if send_now or _scope.get() is not None:
         send_catalog()
     return result
 

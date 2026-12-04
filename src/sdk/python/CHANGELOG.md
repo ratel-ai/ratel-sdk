@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- **`ratel_tools(..., send_now=True)` sends the agent's catalog at once, also outside a run.** An adapter sets it on the agent's call path, so an agent whose tools are never called still has a catalog.
 - **`ratel_ai.tools`: the core of the framework adapters' `serve(agent, fakes=...)`, `with_ratel(agent)` and `fake(tool, fn)`.** `ratel_tools(tools, adapter=None, fakes=..., declare=..., discovery=...)` wraps an agent's tools with the modes of each run (`simulated`, `recorded`, `live`) and the description overrides of a run; plain functions need no adapter (name, docstring and input schema come from the function). `agent_run` and `serve_agent` give the run function of an agent, and `send_agent_catalog` sends the agent's catalog at its first run. The module never loads the native module.
 - **`declaredTools` in the run response** of `protocol/sandbox/v1` (additive), as in `@ratel-ai/sdk`.
 

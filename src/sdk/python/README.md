@@ -354,14 +354,16 @@ Each framework package exports `serve(agent, fakes=[...])`, `with_ratel(agent)` 
   (`{"messages": [...]}`, `{"message": ...}` or a string, else `invalid_input`), the params, the
   run id and the `traceparent`. `run` can be sync or async; telemetry is flushed after it. With
   OpenTelemetry installed, `run` runs in the run's trace: its spans continue it.
-- `ratel_tools(tools, adapter=None, *, agent=None, fakes=())`: wraps a list or a dict of tools,
+- `ratel_tools(tools, adapter=None, *, agent=None, fakes=(), send_now=False)`: wraps a list or a dict of tools,
   returned with the same shape. Each tool applies the mode of the run like `tool()`, takes the
   description that the run request gives it (`tools.<name>.description`), and is in the agent's
   catalog. Plain functions need no adapter: the name is the dict key or `__name__`, the
   description the docstring, the schema the signature. A `functools.partial` takes its
   function's name; a callable with no name (an object with `__call__`) raises `TypeError` unless
   a dict key names it. A framework's tool objects go through a
-  `ToolsAdapter` (`read`, `wrap`, `describe`).
+  `ToolsAdapter` (`read`, `wrap`, `describe`). Outside a run the catalog goes out at the first call of
+  a tool; with `send_now=True` it goes out at once (once per change), which an adapter sets on
+  the agent's call path so an agent whose tools are never called still has a catalog.
 - `send_agent_catalog(agent, tools)`: the agent's catalog. Inside a run, the tools go in
   `declaredTools` of the run response. The definitions go out as `ratel.catalog.definition` log
   events with `gen_ai.agent.name`, at the first run (or the first call of a wrapped tool) once
