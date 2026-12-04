@@ -336,7 +336,10 @@ each tool (default `simulated`): `simulated` answers from `fake` (none: `ToolCal
 `live` from `execute`. The response lists each call with its mode. `fake=simulate(description=,
 schema=)` lets Ratel answer a simulated call from a recorded call or its model, as in TypeScript (a
 429 fails the call with `simulator_budget`). In a process with no server of
-`serve`, a tool runs `execute`. `current_run()` gives the run id and the traceparent, and
+`serve`, a tool runs `execute`. An async `run` runs on one event loop that the process keeps for
+every run, so a client that one run makes (an `AsyncOpenAI` client, an MCP session) still works in
+the next. A tool's arguments go in the response and match the fixtures as JSON: a Pydantic model,
+a dataclass or a date as its JSON. `current_run()` gives the run id and the traceparent, and
 `record_usage()` adds model usage. The values of the secrets in `$RATEL_SECRET_NAMES` are redacted
 from each response. See
 [`examples/sandbox-python-agent`](../../../examples/sandbox-python-agent/README.md).
@@ -349,12 +352,15 @@ Each framework package exports `serve(agent, fakes=[...])`, `with_ratel(agent)` 
 - `agent_run(run, fakes=[...])` and `serve_agent(run, fakes=[...])`: the run function of an agent
   for `serve`. Each run gets the fakes and an `AgentCall`: the standard input as messages
   (`{"messages": [...]}`, `{"message": ...}` or a string, else `invalid_input`), the params, the
-  run id and the `traceparent`. `run` can be sync or async; telemetry is flushed after it.
+  run id and the `traceparent`. `run` can be sync or async; telemetry is flushed after it. With
+  OpenTelemetry installed, `run` runs in the run's trace: its spans continue it.
 - `ratel_tools(tools, adapter=None, *, agent=None, fakes=())`: wraps a list or a dict of tools,
   returned with the same shape. Each tool applies the mode of the run like `tool()`, takes the
   description that the run request gives it (`tools.<name>.description`), and is in the agent's
   catalog. Plain functions need no adapter: the name is the dict key or `__name__`, the
-  description the docstring, the schema the signature. A framework's tool objects go through a
+  description the docstring, the schema the signature. A `functools.partial` takes its
+  function's name; a callable with no name (an object with `__call__`) raises `TypeError` unless
+  a dict key names it. A framework's tool objects go through a
   `ToolsAdapter` (`read`, `wrap`, `describe`).
 - `send_agent_catalog(agent, tools)`: the agent's catalog. Inside a run, the tools go in
   `declaredTools` of the run response. The definitions go out as `ratel.catalog.definition` log
