@@ -20,8 +20,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import concurrent.futures
 import contextvars
 import copy
+import dataclasses
+import datetime
+import decimal
+import enum
 import http.client
 import inspect
 import json
@@ -34,6 +39,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -603,7 +609,10 @@ class _RunHandler(BaseHTTPRequestHandler):
         )
         try:
             output = contextvars.copy_context().run(_call_run, type(self).run, args, scope)
-        except Exception as error:
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException as error:
+            # A cancelled run (`asyncio.CancelledError` is a BaseException) still gets an answer.
             return self._send(500, _failure("run_failed", error))
         response: dict[str, Any] = {"output": output, "toolCalls": scope.tool_calls}
         if scope.declared:
@@ -635,12 +644,53 @@ def _call_run(run: RunFn, args: RunArgs, scope: _RunScope) -> Any:
     _scope.set(scope)
     result = run(args)
     if inspect.isawaitable(result):
-        result = asyncio.run(_await(result))
+        result = _on_the_loop(result)
     return result
 
 
 async def _await(awaitable: Awaitable[Any]) -> Any:
     return await awaitable
+
+
+# Every async run of the process runs on one event loop, on its own thread. A client that a run
+# makes and keeps (AsyncOpenAI, an MCP session) is bound to the loop it was made on: a new loop
+# per run would close it under the next run ("Event loop is closed").
+_loop: asyncio.AbstractEventLoop | None = None
+_loop_lock = threading.Lock()
+
+
+def _shared_loop() -> asyncio.AbstractEventLoop:
+    global _loop
+    with _loop_lock:
+        if _loop is None or _loop.is_closed():
+            loop = asyncio.new_event_loop()
+            threading.Thread(target=loop.run_forever, name="ratel-serve-loop", daemon=True).start()
+            _loop = loop
+        return _loop
+
+
+def _on_the_loop(awaitable: Awaitable[Any]) -> Any:
+    """Run `awaitable` on the shared loop, in the caller's context (the run scope), and wait."""
+    loop = _shared_loop()
+    context = contextvars.copy_context()
+    done: concurrent.futures.Future[Any] = concurrent.futures.Future()
+
+    def start() -> None:
+        # The task copies the current context: the caller's, with the run scope.
+        task = context.run(loop.create_task, _await(awaitable))
+
+        def finish(task: asyncio.Task[Any]) -> None:
+            if task.cancelled():
+                done.set_exception(asyncio.CancelledError())
+            elif task.exception() is not None:
+                done.set_exception(cast("BaseException", task.exception()))
+            else:
+                done.set_result(task.result())
+
+        task.add_done_callback(finish)
+
+    loop.call_soon_threadsafe(start)
+    return done.result()
 
 
 def _error(code: str, message: str) -> dict[str, Any]:
@@ -957,11 +1007,34 @@ def _whole_floats_as_ints(value: Any) -> Any:
 
 
 def _to_json(value: Any) -> Any:
-    """The value as JSON carries it. What JSON cannot carry becomes its text."""
+    """The value as JSON carries it, with structured values as their JSON.
+
+    A Pydantic model, a dataclass or a date becomes what the model's JSON holds
+    (`{"placed": "2024-01-02"}`). What JSON still cannot carry becomes its text.
+    """
     try:
-        return json.loads(_dumps(value))
+        return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False, default=_jsonable))
     except (TypeError, ValueError):
         return str(value)
+
+
+def _jsonable(value: Any) -> Any:
+    """`json.dumps`'s `default`: one value JSON does not know, as a value it knows."""
+    # A Pydantic model, by duck typing: this module imports only the standard library.
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump) and not isinstance(value, type):
+        return model_dump(mode="json")
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)
+    if isinstance(value, (datetime.date, datetime.time)):
+        return value.isoformat()
+    if isinstance(value, enum.Enum):
+        return value.value
+    if isinstance(value, (set, frozenset, tuple)):
+        return list(value)
+    if isinstance(value, (uuid.UUID, decimal.Decimal)):
+        return str(value)
+    raise TypeError(f"{type(value).__name__} is not JSON")
 
 
 # --- redaction ---------------------------------------------------------------------------------
