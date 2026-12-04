@@ -18,6 +18,18 @@ vi.mock("@ratel-ai/sdk", () => {
   throw new Error("serve loaded the native engine");
 });
 
+const catalogsSent = vi.hoisted(() => [] as (string | undefined)[]);
+vi.mock("@ratel-ai/sdk/tools", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@ratel-ai/sdk/tools")>();
+  return {
+    ...original,
+    sendToolCatalogs: (agent?: string) => {
+      catalogsSent.push(agent);
+      original.sendToolCatalogs(agent);
+    },
+  };
+});
+
 const handles: ServeHandle[] = [];
 afterEach(async () => {
   await Promise.all(handles.splice(0).map((h) => h.close()));
@@ -207,6 +219,33 @@ describe("withRatel (OpenAI Agents)", () => {
     const result = await run(wrapped, "Refund A100");
     expect(result.finalOutput).toBe("Refunded.");
     expect(refunds).toEqual(["A100"]);
+  });
+
+  it("sends the agent's catalog at each turn, also when the model calls no tool", async () => {
+    const quiet: Model = {
+      async getResponse() {
+        return {
+          usage: new Usage(),
+          output: [
+            {
+              type: "message",
+              role: "assistant",
+              status: "completed",
+              content: [{ type: "output_text", text: "Hello." }],
+            },
+          ],
+        } as ModelResponse;
+      },
+      // biome-ignore lint/correctness/useYield: the tests never stream.
+      async *getStreamedResponse(): AsyncIterable<never> {
+        throw new Error("not used");
+      },
+    };
+    catalogsSent.length = 0;
+    const agent = withRatel(shopAgent(quiet, shop().tools), { agent: "quiet-shop" });
+    const result = await run(agent, "Hi");
+    expect(result.finalOutput).toBe("Hello.");
+    expect(catalogsSent).toEqual(["quiet-shop"]);
   });
 });
 
