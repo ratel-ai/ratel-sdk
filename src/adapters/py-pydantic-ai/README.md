@@ -59,7 +59,7 @@ Each run calls `agent.run` with the run's input: the last user message is the pr
 
 ### `with_ratel(agent, *, name=None)`
 
-Returns the agent with its tools in its Ratel catalog. The catalog goes to Ratel at the agent's first run and again when it changes, once telemetry is set up; creating the agent sends nothing. Outside a sandbox run, the tools run as before. The agent needs a name: `Agent(..., name=...)` or `name=`.
+Returns the agent with its tools in its Ratel catalog. The catalog goes to Ratel at the agent's first run, whether or not the model calls a tool, and again when it changes, once telemetry is set up; creating the agent sends nothing. Outside a sandbox run, the tools run as before. The agent needs a name: `Agent(..., name=...)` or `name=`.
 
 ### `fake(tool, fn)`
 

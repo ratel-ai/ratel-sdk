@@ -119,8 +119,10 @@ class _RatelToolset(WrapperToolset[Any]):
     async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
         """The wrapped toolsets' tools, read and wrapped by the core at each step."""
         tools = await self.wrapped.get_tools(ctx)
+        # Each step of the agent is its call path: the catalog goes out when it changed, also
+        # when the model calls no tool.
         hooked: dict[str, ToolsetTool[Any]] = ratel_tools(
-            tools, _ToolsetTools(self), agent=self.agent
+            tools, _ToolsetTools(self), agent=self.agent, send_now=True
         )
         return hooked
 
@@ -216,9 +218,10 @@ def with_ratel(
     """The agent with its tools on Ratel, for production and for `serve`.
 
     Every tool of the agent (`@agent.tool`, `tools=`, toolsets, MCP servers, and the toolsets of a
-    run) is in the agent's catalog: it goes to Ratel at the first run and again when it changes,
-    never at import. Inside a sandbox run, each call answers in the run's mode and the model sees
-    the run's descriptions; outside one, the tools run as before.
+    run) is in the agent's catalog: it goes to Ratel at the first run, whether or not the model
+    calls a tool, and again when it changes; never at import. Inside a sandbox run, each call
+    answers in the run's mode and the model sees the run's descriptions; outside one, the tools
+    run as before.
 
     Args:
         agent: The Pydantic AI agent.
