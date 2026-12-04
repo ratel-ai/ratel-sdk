@@ -4,8 +4,14 @@ from __future__ import annotations
 
 import pytest
 from opentelemetry import trace as trace_api
-from opentelemetry._logs import _internal as logs_api
 from opentelemetry.util._once import Once
+
+# The global logger provider lives in opentelemetry.logs._internal since OpenTelemetry 1.46,
+# and in opentelemetry._logs._internal before.
+try:
+    from opentelemetry.logs import _internal as logs_api
+except ImportError:
+    from opentelemetry._logs import _internal as logs_api
 
 
 def _reset_trace_globals() -> None:
