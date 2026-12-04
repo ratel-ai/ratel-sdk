@@ -245,6 +245,15 @@ def test_two_runs_in_a_row_connect_the_mcp_server_each_time(start: Callable[...,
         assert output(body)["source"] == "real"
 
 
+async def test_with_ratel_sends_the_catalog_when_the_model_calls_no_tool(logger: _Logger) -> None:
+    server = issues_server()
+    agent = with_ratel(make_agent(scripted(None), server=server))
+    async with server:
+        await Runner.run(agent, "Hi", context="acme")
+    assert logger.events != []
+    assert {event["attributes"]["gen_ai.agent.name"] for event in logger.events} == {"support"}
+
+
 async def test_with_ratel_sends_the_catalog_at_the_first_run(logger: _Logger) -> None:
     server = issues_server()
     agent = with_ratel(make_agent(scripted("lookup_order", {"order_id": "A1"}), server=server))
