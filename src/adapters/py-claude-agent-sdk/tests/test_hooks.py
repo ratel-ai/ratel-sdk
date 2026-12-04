@@ -136,11 +136,34 @@ def test_leaves_the_tools_of_ratel_tools_to_their_own_handlers() -> None:
 
     async def run(_: RunArgs) -> Any:
         ratel_tools([refund_order], claude_agent_sdk())
-        return await fire(ratel_hooks(), pre("mcp__shop__refund_order", {"id": "1"}))
+        hooks = ratel_hooks(in_process=["mcp__shop__refund_order"])
+        return await fire(hooks, pre("mcp__shop__refund_order", {"id": "1"}))
 
     _, body = run_once(run, {})
     assert body["output"] == {}
     assert body.get("toolCalls", []) == []
+
+
+def test_in_process_tools_match_by_the_full_name_server_and_tool() -> None:
+    @tool("search", "Search.", {})
+    async def search(args: dict[str, Any]) -> dict[str, Any]:
+        return {"content": []}
+
+    async def run(_: RunArgs) -> Any:
+        # Another agent of the process wraps a tool named search: it changes nothing here.
+        ratel_tools([search], claude_agent_sdk())
+        hooks = ratel_hooks(in_process=["mcp__shop__search", "mcp__my__shop__lookup"])
+        return [
+            await fire(hooks, pre("mcp__shop__search", {})),
+            await fire(hooks, pre("mcp__my__shop__lookup", {})),
+            await fire(hooks, pre("mcp__github__search", {"q": "x"}, "tu_2")),
+        ]
+
+    _, body = run_once(run, {})
+    assert body["output"][:2] == [{}, {}]
+    denial(body["output"][2])
+    assert [call["name"] for call in body["toolCalls"]] == ["mcp__github__search"]
+    assert body["toolCalls"][0]["error"]["code"] == "not_live"
 
 
 def test_internal_tools_go_ahead_unrecorded() -> None:

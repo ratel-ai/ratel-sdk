@@ -67,10 +67,6 @@ INTERNAL_TOOLS: tuple[str, ...] = (
     "Skill",
 )
 
-# The names of the tools that the adapter read in this process: the PreToolUse
-# hook leaves their calls to their own handlers.
-_hooked_names: set[str] = set()
-
 Handler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
@@ -89,7 +85,6 @@ class ClaudeAgentSdkAdapter:
                 f"ratel: the key {key!r} is not the name of its tool, {tool.name!r}. "
                 "The name of a tool is the name it was made with."
             )
-        _hooked_names.add(tool.name)
         return ToolFacts(
             name=tool.name,
             description=tool.description or "",
@@ -144,6 +139,7 @@ def ratel_hooks(
     hooks: Mapping[Any, Iterable[HookMatcher]] | None = None,
     *,
     internal: Iterable[str] = INTERNAL_TOOLS,
+    in_process: Iterable[str] = (),
 ) -> dict[HookEvent, list[HookMatcher]]:
     """The hooks that apply the sandbox modes to the tools that Claude Code runs itself.
 
@@ -156,14 +152,19 @@ def ratel_hooks(
     run request is the name the model sees (`Bash`, `mcp__github__create_issue`).
 
     The tools of the in-process MCP servers that `serve` and `with_ratel` wrap answer their own
-    modes, and the tools of `internal` always go ahead, unrecorded. Outside a run, the hooks do
-    nothing. `serve` and `with_ratel` add these hooks themselves.
+    modes: they are matched by server key and tool name (`in_process`), so a tool of another
+    server with the same tool name still goes through the hook. The tools of `internal` always
+    go ahead, unrecorded. Outside a run, the hooks do nothing. `serve` and `with_ratel` add these
+    hooks themselves.
 
     Args:
         hooks: Your own hooks, by event. They are kept, after Ratel's.
         internal: The tools that always go ahead in a run, unrecorded. Default: `INTERNAL_TOOLS`.
+        in_process: The tools of in-process MCP servers that answer their own modes (wrapped
+            with `ratel_tools(tools, claude_agent_sdk())`), by the name the model sees:
+            `mcp__<server key>__<tool>`. `serve` and `with_ratel` set it from their own servers.
     """
-    passing = set(internal)
+    passing = set(internal) | set(in_process)
     pending: dict[str, asyncio.Future[Any]] = {}
     calls: set[asyncio.Task[Any]] = set()
 
@@ -174,7 +175,7 @@ def ratel_hooks(
         if run is None:
             return {}
         name = str(data.get("tool_name", ""))
-        if name in passing or _is_in_process_hooked(name):
+        if name in passing:
             return {}
         use_id = str(data.get("tool_use_id") or tool_use_id or "")
 
@@ -359,17 +360,23 @@ def _original(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
 def _with_tools(options: ClaudeAgentOptions, agent: str | None) -> ClaudeAgentOptions:
     """A copy of the options: each in-process server wrapped, and Ratel's hooks."""
     servers: Any = options.mcp_servers
+    # The tools that answer their own modes, by the name the model sees: mcp__<key>__<tool>.
+    in_process: list[str] = []
     if isinstance(servers, Mapping):
-        servers = {
-            key: _wrap_server(server, agent) if server.get("type") == "sdk" else server
-            for key, server in servers.items()
-        }
-    hooks = ratel_hooks(options.hooks)
+        wrapped_servers: dict[str, Any] = {}
+        for key, server in servers.items():
+            if server.get("type") != "sdk":
+                wrapped_servers[key] = server
+                continue
+            wrapped_servers[key], names = _wrap_server(server, agent)
+            in_process.extend(f"mcp__{key}__{name}" for name in names)
+        servers = wrapped_servers
+    hooks = ratel_hooks(options.hooks, in_process=in_process)
     return dataclasses.replace(options, mcp_servers=servers, hooks=cast("Any", hooks))
 
 
-def _wrap_server(server: Any, agent: str | None) -> Any:
-    """An in-process server built again from its tools, wrapped.
+def _wrap_server(server: Any, agent: str | None) -> tuple[Any, list[str]]:
+    """An in-process server built again from its tools, wrapped, and the names of its tools.
 
     `create_sdk_mcp_server` keeps only an MCP server whose handlers hold the tools: they are read
     from there. The agent's own server is never changed.
@@ -387,7 +394,7 @@ def _wrap_server(server: Any, agent: str | None) -> Any:
         version=getattr(instance, "version", None) or "1.0.0",
         tools=wrapped,
     )
-    return {**server, "instance": rebuilt["instance"]}
+    return {**server, "instance": rebuilt["instance"]}, [t.name for t in tools]
 
 
 def _tools_of(instance: Any) -> list[SdkMcpTool[Any]] | None:
@@ -511,14 +518,6 @@ def _output_of(result: ResultMessage | None, structured: bool) -> Any:
     return result.structured_output if structured else result.result
 
 
-def _is_in_process_hooked(name: str) -> bool:
-    """A tool of an in-process MCP server reaches the model as `mcp__<server>__<name>`."""
-    if not name.startswith("mcp__"):
-        return False
-    _, sep, rest = name[len("mcp__") :].partition("__")
-    return bool(sep) and rest in _hooked_names
-
-
 def _json_schema_of(tool: SdkMcpTool[Any]) -> Any:
     try:
         from claude_agent_sdk import _build_input_schema
@@ -534,8 +533,3 @@ def _to_tool_result(value: Any) -> dict[str, Any]:
         return value
     text = value if isinstance(value, str) else json.dumps(value, default=str)
     return {"content": [{"type": "text", "text": text}]}
-
-
-def _forget_hooked_tools() -> None:
-    """For tests: forget the hooked tool names."""
-    _hooked_names.clear()

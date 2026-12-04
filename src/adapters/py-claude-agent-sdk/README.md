@@ -152,7 +152,9 @@ The name of such a tool is the name the model sees: `Bash`, `Read`, `mcp__github
 The hook leaves alone:
 
 - the tools of the in-process MCP servers that `serve` and `with_ratel` wrap, which answer their
-  own modes;
+  own modes. They are matched by server key and tool name (`mcp__shop__search`): a tool of
+  another server with the same tool name (`mcp__github__search`) still goes through the hook.
+  `in_process=` lists them when you call `ratel_hooks()` yourself;
 - the tools of `INTERNAL_TOOLS`, which act only inside the agent (`Agent`, `Task`, `TodoWrite`,
   `ToolSearch`, `EnterPlanMode`, `ExitPlanMode`, `Skill` and the task list tools). They always go
   ahead and are not in the run response. `internal=` replaces this list.
