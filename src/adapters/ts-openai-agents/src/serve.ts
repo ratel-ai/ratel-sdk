@@ -8,6 +8,7 @@ import {
   recordUsage,
   type ServeHandle,
   type ServeOptions,
+  sendToolCatalogs,
   serveAgent,
   type ToolsAdapter,
   type ToolTyping,
@@ -131,8 +132,8 @@ export interface WithRatelOptions {
 
 /**
  * The agent's tools in its Ratel catalog, for production: returns a clone of the agent whose
- * catalog goes out at the first call of one of its tools, and again when it changes. Outside a
- * run, the tools run as before. Takes no fakes.
+ * catalog goes out at its first turn, and again when it changes, whether or not the model calls
+ * a tool. Outside a run, the tools run as before. Takes no fakes.
  *
  * Every tool the agent can reach is on Ratel: its function tools, the tools of its MCP servers
  * (read at each turn, as the SDK lists them) and, recursively, those of the agents it hands off
@@ -172,9 +173,13 @@ function onRatel<A extends AnyAgent>(
   const getAllTools = clone.getAllTools;
   clone.getAllTools = async function (this: AnyAgent, ...args: Parameters<typeof getAllTools>) {
     const tools = await getAllTools.apply(this, args);
-    return ratelTools(tools as AgentTool[], openAIAgentsToolsMapping(), {
+    const wrapped = ratelTools(tools as AgentTool[], openAIAgentsToolsMapping(), {
       agent: catalog,
     }) as typeof tools;
+    // Each turn of the agent sends its catalog when it changed: an agent whose tools are never
+    // called still has one.
+    sendToolCatalogs(catalog);
+    return wrapped;
   };
   clone.handoffs = agent.handoffs.map((h) => handedTo(h, seen)) as AnyAgent["handoffs"];
   return clone as A;
