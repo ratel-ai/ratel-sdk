@@ -1816,8 +1816,20 @@ built on this subpath. It is for adapter authors:
   `declaredTools` of the run response. The definitions go out as `ratel.catalog.definition` log
   events with `gen_ai.agent.name`, at the first run (or the first call of a wrapped tool) and again
   when the catalog changes, never at import.
+- `sendToolCatalogs(agent?)`: the catalogs of the tools that `ratelTools` wrapped outside a run
+  (`withRatel` at start-up). `agentRun` calls it when each run starts, so `declaredTools` lists
+  those tools even when the agent calls none. An adapter calls it on the agent's call path in
+  production. A run that sets a description for one of those tools, and no wrapper of the run
+  showed it to the model, fails with `override_unsupported`.
+- `refuseOutsideDescriptions(agent?)`: inside a run, fails with `override_unsupported` before
+  the agent runs when the run sets a description for a tool wrapped outside the run. An adapter
+  whose serve takes an agent built at start-up (a compiled graph) calls it when the run starts.
 - `fakeFor<Typing>()`: the package's `fake(tool, fn)`, typed from its tools through a
   `ToolTyping`. `fake("name", fn)` is untyped, for MCP tools and context functions.
+
+Outside a run a wrapped tool returns what the real tool returns, as it is: a tool whose
+`execute` is an async generator still streams. In mode `live` a streaming tool passes each value
+on, and the run records its last value.
 
 A simulated tool answers from its fake: the `fakes` of `ratelTools`, else the run's (the eval
 entry gives them, `useRunFakes()`), by the tool object or by its name. Without one, it asks Ratel's

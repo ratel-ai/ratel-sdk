@@ -5,6 +5,7 @@ import {
   fakeFor,
   ratelTools,
   recordUsage,
+  refuseOutsideDescriptions,
   type ServeHandle,
   type ServeOptions,
   serveAgent,
@@ -20,6 +21,7 @@ interface LangChainToolShape {
   name?: string;
   description?: string;
   schema?: unknown;
+  responseFormat?: string;
 }
 
 /**
@@ -55,8 +57,11 @@ export function langGraphToolsMapping(): Required<
     wrap(t, call) {
       const real = (t as { _call: Call })._call;
       const copy = cloneTool(t);
-      (copy as { _call: Call })._call = (arg, runManager, config) =>
-        call(arg ?? {}, () => real.call(t, arg, runManager, config));
+      (copy as { _call: Call })._call = (arg, runManager, config) => {
+        const result = call(arg ?? {}, () => real.call(t, arg, runManager, config));
+        if (t.responseFormat !== "content_and_artifact") return result;
+        return Promise.resolve(result).then(contentAndArtifact);
+      };
       return copy;
     },
     describe(t, description) {
@@ -87,7 +92,9 @@ export interface WithRatelOptions {
 /**
  * The tools of a graph, wrapped for Ratel: wrap the list the code passes to `bindTools` and
  * `ToolNode` (or `createReactAgent`). Inside a run of {@link serve}, each tool applies the run's
- * mode; the tools go in the agent's catalog at the first call of one of them, and again when it
+ * mode, and the run lists the tools when it starts; a run that sets a description other than the
+ * tool's own fails with `override_unsupported`, as the graph was built before it. In production
+ * the tools go in the agent's catalog at the first call of one of them, and again when it
  * changes. Outside a run, the tools run as before. Returns the tools in the same shape and type.
  */
 export function withRatel<TOOLS extends readonly object[]>(
@@ -125,6 +132,9 @@ export function serve(
     throw new TypeError("ratel: serve() takes a compiled graph: an object with invoke().");
   }
   return serveAgent(async (call) => {
+    // The graph and its tools were built before the run: a description the run sets cannot
+    // reach the model, so the run fails before any tool runs.
+    refuseOutsideDescriptions();
     const state = (await graph.invoke({ messages: call.messages })) as { messages?: unknown[] };
     const messages = Array.isArray(state?.messages) ? state.messages : [];
     recordGraphUsage(messages.slice(call.messages.length));
@@ -156,6 +166,15 @@ function jsonSchemaOf(schema: unknown): unknown {
   } catch {
     return undefined;
   }
+}
+
+// A tool with `responseFormat: "content_and_artifact"` (the tools of `@langchain/mcp-adapters`)
+// returns `[content, artifact]`. A fake's or a fixture's plain value becomes one text block, with
+// no artifact: a string as it is, another value as JSON.
+function contentAndArtifact(result: unknown): unknown {
+  if (Array.isArray(result) && result.length === 2) return result;
+  const text = typeof result === "string" ? result : JSON.stringify(result);
+  return [[{ type: "text", text }], undefined];
 }
 
 function cloneTool<T extends object>(t: T): T {
