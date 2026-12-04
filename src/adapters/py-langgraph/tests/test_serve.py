@@ -8,6 +8,7 @@ state, an async `@tool` that reads the `RunnableConfig`, and an MCP server's too
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import sys
 from collections.abc import Callable, Iterator
@@ -20,6 +21,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langgraph.prebuilt import InjectedState, ToolNode, create_react_agent
+from pydantic import BaseModel
 from ratel_ai import telemetry
 
 import ratel_ai_langgraph
@@ -177,6 +179,28 @@ def test_recorded_answers_from_the_fixture(start: Callable[..., str], kind: str)
     assert status == 200, body
     assert output(body) == {"recorded": True}
     assert body["toolCalls"][0]["mode"] == "recorded"
+
+
+class Order(BaseModel):
+    id: str
+    placed: datetime.date
+
+
+@tool
+def refund(order: Order) -> str:
+    """Refund an order."""
+    return "refunded for real"
+
+
+def test_recorded_matches_a_tool_with_structured_arguments(start: Callable[..., str]) -> None:
+    args = {"order": {"id": "A1", "placed": "2024-01-02"}}
+    graph = create_react_agent(scripted("refund", args), with_ratel([refund], agent="support"))
+    fixtures = [{"tool": "refund", "args": args, "result": {"recorded": True}}]
+    base = served(start, None, graph=graph)
+    status, body = post(base, {"refund": {"mode": "recorded"}}, input="Help", fixtures=fixtures)
+    assert status == 200, body
+    assert output(body) == {"recorded": True}
+    assert body["toolCalls"][0]["args"] == args
 
 
 @pytest.mark.parametrize("kind", KIND_IDS)
