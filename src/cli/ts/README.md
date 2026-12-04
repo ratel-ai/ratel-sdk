@@ -126,6 +126,11 @@ reads, and from the model SDKs in the dependencies. It never reads a value. It k
 exists (a symlink counts) unless you pass `--force`, and it prints what to do next, ending with
 `ratel doctor`, `ratel push` and `ratel guide evals`. The adapters are listed in [`src/adapters`](../../adapters/README.md).
 
+With `RATEL_API_KEY` set, it also writes `.claude/skills/ratel-lift/SKILL.md` in the folder where
+it runs: the lift skill of the Ratel of `RATEL_BASE_URL`, the recipe a coding agent follows to
+lift the agent out of its app. Without a key, or from a Ratel that has no lift skill, it writes
+the other files and says why in the next steps.
+
 ### `--ci`: the GitHub workflow
 
 `ratel init --ci` writes the same files, and `.github/workflows/ratel.yml` too. Run it from the
@@ -163,7 +168,7 @@ pull request.
 ratel doctor [-f ratel.yaml] [--no-run] [--platform os/arch] [--json]
 ```
 
-It finds before a push what the smoke check of Ratel would find after it. First it checks the
+It finds before a push what Ratel would find after it. First it checks the
 files:
 
 | Check      | What it looks at                                                                               |
@@ -173,16 +178,22 @@ files:
 | port       | that `EXPOSE` matches `run.port`                                                               |
 | context    | that `COPY . .` does not send `.env` files (`.dockerignore`)                                   |
 | secrets    | that no secret is set by `ENV`/`ARG` in the Dockerfile, and which names this machine lacks. It never prints a value |
-| fakes      | which tools have no fake in `ratel.fakes.json` (the smoke check simulates every tool)          |
+| fakes      | which tools have no fake in `ratel.fakes.json` (the run check simulates every tool)            |
 | traces     | that the agent has a tracer, so runs link to a trace                                           |
 
-Then, unless `--no-run`, it builds and starts the image and runs `input.example` with every tool
-simulated, as Ratel does for each version. It builds for `--platform`, by default `linux/amd64` like
-`ratel push`, so it checks the image that a push sends. It prints the reply, and reports the error
-of a failed run, a run longer than `run.timeoutSeconds`, and each tool call that failed
-(`no_fake`, `no_fixture`). In the reply, an error or the logs (`--json`), the value of a declared
-secret shows as its name, e.g. `[ANTHROPIC_API_KEY]`. It exits 0 when
-nothing fails (warnings allowed), 1 on a failure, 2 on a wrong `ratel.yaml` and 4 without Docker.
+Then, unless `--no-run`, it runs the `run` check. It builds and starts the image with the secrets
+of `ratel.yaml` unset (even when this shell has them), and runs `input.example` with every tool
+simulated. It builds for `--platform`, by default `linux/amd64` like `ratel push`, so it checks
+the image that a push sends. It prints the reply. The check fails when:
+
+- the run fails, or takes longer than `run.timeoutSeconds`;
+- a tool call fails with `no_fake`, or runs `live`;
+- a tool of `ratel.yaml` is neither in the run's `declaredTools` nor called in the run (a
+  misspelled name, or a tool the eval entry never wraps).
+
+In the reply, an error or the logs (`--json`), the value of a declared secret shows as its name,
+e.g. `[ANTHROPIC_API_KEY]`. It exits 0 when nothing fails (warnings allowed), 1 on a failure, 2
+on a wrong `ratel.yaml` and 4 without Docker.
 
 ## `ratel guide evals`
 

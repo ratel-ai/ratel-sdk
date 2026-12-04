@@ -624,8 +624,8 @@ describe("ratel init", () => {
       workflowTemplate("agents/otto/ratel.yaml"),
     );
     expect(second.next.at(-1)).toContain("ratel doctor");
-    expect(second.next.join("\n")).toContain("RATEL_API_KEY");
-    expect(first.next.join("\n")).not.toContain("RATEL_API_KEY");
+    expect(second.next.join("\n")).toContain("The workflow reads the repository secret");
+    expect(first.next.join("\n")).not.toContain("The workflow reads the repository secret");
   });
 
   it("--ci keeps the agent files and the workflow that exist, and --force replaces them", async () => {

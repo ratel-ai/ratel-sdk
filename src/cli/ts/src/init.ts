@@ -37,6 +37,11 @@ export interface InitOptions {
   printPrompt: boolean;
   /** The folder of the command: with `ci`, the root of the repository. */
   cwd: string;
+  /**
+   * The lift skill of Ratel for `.claude/skills/ratel-lift/SKILL.md` at `cwd`: its text, or why
+   * it did not come (a next step says so). Left out, init writes no skill.
+   */
+  liftSkill?: { text: string } | { missing: string };
 }
 
 /** One file of `ratel init`: written, or kept as it is. */
@@ -98,6 +103,7 @@ export function init(options: InitOptions): InitResult {
       "The workflow reads the repository secret RATEL_API_KEY. The setup on Ratel sets it, or add it in Settings > Secrets and variables > Actions.",
     );
   }
+  if (options.liftSkill) addLiftSkill(plan, cwd, options.liftSkill, options.force);
   const written = new Set(writePlan(plan));
   const { project } = plan;
   return {
@@ -428,6 +434,33 @@ function addWorkflow(plan: InitPlan, cwd: string, config: string, force: boolean
   } else {
     plan.files.push({ path: shown, target, content });
   }
+}
+
+/** Where `ratel init` writes the lift skill, from the root `cwd`. */
+export const LIFT_SKILL_PATH = posix.join(".claude", "skills", "ratel-lift", "SKILL.md");
+
+/** The lift skill at the root `cwd`, kept when it exists unless `force`; or why it did not come. */
+function addLiftSkill(
+  plan: InitPlan,
+  cwd: string,
+  skill: { text: string } | { missing: string },
+  force: boolean,
+): void {
+  const shown = LIFT_SKILL_PATH.split(posix.sep).join(sep);
+  if ("missing" in skill) {
+    plan.next.splice(
+      -1,
+      0,
+      `init did not write the lift skill ${shown}: ${skill.missing}. Set RATEL_API_KEY (and RATEL_BASE_URL for your own Ratel) and run ratel init again; it keeps the files that exist.`,
+    );
+    return;
+  }
+  const target = join(cwd, LIFT_SKILL_PATH);
+  plan.files.push(
+    !force && there(target)
+      ? { path: shown, target, content: skill.text, skipped: "it exists (--force overwrites it)" }
+      : { path: shown, target, content: skill.text },
+  );
 }
 
 /** Whether `path` is there: a symlink, also a dangling one, counts, so no write goes through it. */

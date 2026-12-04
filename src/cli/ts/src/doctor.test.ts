@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { tool } from "@ratel-ai/sdk/serve";
+import { declareRunTools, recordToolCall, tool } from "@ratel-ai/sdk/serve";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
 import { FakeDocker } from "./test-support/fakes.js";
@@ -71,7 +71,7 @@ describe("ratel doctor", () => {
     const code = await ratel(["doctor", "-f", project({}), "--json"], { ANTHROPIC_API_KEY: "x" });
     expect(code).toBe(0);
     const found = checks();
-    for (const id of ["config", "dockerfile", "port", "secrets", "smoke", "tools"]) {
+    for (const id of ["config", "dockerfile", "port", "secrets", "run", "tools"]) {
       expect(found[id]?.status, id).toBe("ok");
     }
     const run = JSON.parse(out).run;
@@ -80,6 +80,49 @@ describe("ratel doctor", () => {
       refund_order: { mode: "simulated" },
     });
     expect(run.request.input).toEqual({ message: "hi" });
+  });
+
+  it("starts the entry with the secrets of ratel.yaml unset, even when this shell has them", async () => {
+    docker.agent = async () => {
+      await tool("lookup_order", { execute: () => "real", fake: () => "fake" })({});
+      await tool("refund_order", { execute: () => "real", fake: () => "fake" })({});
+      return { reply: "ok" };
+    };
+    await ratel(["doctor", "-f", project({}), "--json"], { ANTHROPIC_API_KEY: "sk-ant-123456" });
+    const started = docker.calls.find((c) => c[0] === "run") ?? [];
+    expect(started).not.toContain("ANTHROPIC_API_KEY");
+    expect(checks().run.message).toContain("secrets of ratel.yaml unset");
+  });
+
+  it("fails a call that runs live", async () => {
+    docker.agent = async () => {
+      recordToolCall({ name: "lookup_order", args: {}, mode: "live", result: "real" });
+      await tool("refund_order", { execute: () => "real", fake: () => "fake" })({});
+      return { reply: "ok" };
+    };
+    expect(await ratel(["doctor", "-f", project({}), "--json"])).toBe(1);
+    expect(checks().tools).toMatchObject({ status: "fail" });
+    expect(checks().tools.message).toContain("lookup_order ran live");
+  });
+
+  it("fails a tool of ratel.yaml that the run neither declares nor calls", async () => {
+    docker.agent = async () => {
+      await tool("lookup_order", { execute: () => "real", fake: () => "fake" })({});
+      return { reply: "ok" };
+    };
+    expect(await ratel(["doctor", "-f", project({}), "--json"])).toBe(1);
+    expect(checks().tools).toMatchObject({ status: "fail" });
+    expect(checks().tools.message).toContain("refund_order");
+  });
+
+  it("passes a tool of ratel.yaml that the run declares and does not call", async () => {
+    docker.agent = async () => {
+      declareRunTools([{ name: "refund_order", description: "Refunds an order." }]);
+      await tool("lookup_order", { execute: () => "real", fake: () => "fake" })({});
+      return { reply: "ok" };
+    };
+    expect(await ratel(["doctor", "-f", project({}), "--json"])).toBe(0);
+    expect(checks().tools.status).toBe("ok");
   });
 
   it("fails a wrong ratel.yaml with its line, and runs nothing", async () => {
@@ -162,35 +205,42 @@ describe("ratel doctor", () => {
     expect(checks().fakes.message).toContain("ghost");
   });
 
-  it("reports the tools that failed in the smoke run (no_fake), and passes the run", async () => {
+  it("fails a call that fails with no_fake", async () => {
     const refund = tool("refund_order", { execute: () => "real" });
     docker.agent = async () => {
+      await tool("lookup_order", { execute: () => "real", fake: () => "fake" })({});
       await refund({ id: "A" }).catch(() => {});
       return { reply: "ok" };
     };
     const code = await ratel(["doctor", "-f", project({}), "--json"], { ANTHROPIC_API_KEY: "x" });
-    expect(code).toBe(0);
-    expect(checks().smoke.status).toBe("ok");
-    expect(checks().tools).toMatchObject({ status: "warn" });
+    expect(code).toBe(1);
+    expect(checks().run.status).toBe("ok");
+    expect(checks().tools).toMatchObject({ status: "fail" });
     expect(checks().tools.message).toContain("refund_order: no_fake");
   });
 
-  it("fails when the smoke run fails, with its error", async () => {
+  it("fails when the run fails, with its error", async () => {
     docker.agent = async () => {
       throw new Error("no model key");
     };
     const code = await ratel(["doctor", "-f", project({}), "--json"], { ANTHROPIC_API_KEY: "x" });
     expect(code).toBe(1);
-    expect(checks().smoke).toMatchObject({ status: "fail" });
-    expect(checks().smoke.message).toContain("no model key");
+    expect(checks().run).toMatchObject({ status: "fail" });
+    expect(checks().run.message).toContain("no model key");
   });
 
   it("prints one line per check", async () => {
-    docker.agent = async () => ({ reply: "ok" });
+    docker.agent = async () => {
+      declareRunTools([
+        { name: "lookup_order", description: "Looks up an order." },
+        { name: "refund_order", description: "Refunds an order." },
+      ]);
+      return { reply: "ok" };
+    };
     const code = await ratel(["doctor", "-f", project({})], { ANTHROPIC_API_KEY: "x" });
     expect(code).toBe(0);
     expect(out).toMatch(/✓ ratel\.yaml/);
-    expect(out).toMatch(/✓ smoke run/);
+    expect(out).toMatch(/✓ run check/);
     expect(out).toContain("Ready to push");
   });
   it("builds for the platform of ratel push (linux/amd64), or the one of --platform", async () => {
@@ -206,8 +256,14 @@ describe("ratel doctor", () => {
     expect(build()[build().indexOf("--platform") + 1]).toBe("linux/arm64");
   });
 
-  it("prints the reply of the smoke run", async () => {
-    docker.agent = async () => ({ reply: "Your order A100 is on its way" });
+  it("prints the reply of the run check", async () => {
+    docker.agent = async () => {
+      declareRunTools([
+        { name: "lookup_order", description: "Looks up an order." },
+        { name: "refund_order", description: "Refunds an order." },
+      ]);
+      return { reply: "Your order A100 is on its way" };
+    };
     expect(await ratel(["doctor", "-f", project({})], { ANTHROPIC_API_KEY: "x" })).toBe(0);
     expect(out).toContain('✓ Reply: {"reply":"Your order A100 is on its way"}');
   });

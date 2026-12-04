@@ -3,7 +3,7 @@ import type { Docker } from "./docker.js";
 import { doctor, doctorReport } from "./doctor.js";
 import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
 import { evalCommand } from "./eval/command.js";
-import { guide, guideExit, guideReport } from "./guide.js";
+import { guide, guideExit, guideReport, liftSkill } from "./guide.js";
 import { init, initReport } from "./init.js";
 import { push, pushExit, pushReport } from "./push.js";
 import { failureReport, localExit, remoteExit, runLocal, runRemote, runReport } from "./run.js";
@@ -46,9 +46,10 @@ init reads the agent in the folder (default: the folder of -f) and writes its ra
 Dockerfile and its entry. --ci also writes .github/workflows/ratel.yml (run it from the root of the
 repository). It keeps each file that exists, unless --force. --print-prompt prints the setup prompt
 for a coding agent and writes nothing. doctor checks them and, unless --no-run, builds the image
-for --platform (as push does) and runs input.example with every tool simulated, as the smoke check
-of Ratel does. It prints secret names only, never a value. guide evals prints the steps that set
-up evals for an agent, as the Ratel of RATEL_BASE_URL serves them.
+for --platform (as push does), starts it with the secrets of ratel.yaml unset and runs
+input.example with every tool simulated: a no_fake call, a live call or a tool that is neither
+declared nor called fails. It prints secret names only, never a value. guide evals prints the steps
+that set up evals for an agent, as the Ratel of RATEL_BASE_URL serves them.
 
 Exit codes: 0 ok, 1 the agent failed, 2 usage or ratel.yaml, 3 Ratel refused, 4 Docker or Ratel unavailable.
 `;
@@ -114,6 +115,7 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
         force: values.force === true,
         printPrompt: values["print-prompt"] === true,
         cwd: io.cwd ?? process.cwd(),
+        ...(values["print-prompt"] === true ? {} : { liftSkill: await liftSkill(io.env) }),
       });
       io.stdout(values.json ? `${JSON.stringify(result)}\n` : initReport(result));
       return EXIT.ok;

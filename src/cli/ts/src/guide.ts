@@ -1,4 +1,4 @@
-import { EXIT, UsageError } from "./errors.js";
+import { EXIT, toCliError, UsageError } from "./errors.js";
 import { safe } from "./output.js";
 import { platformClient } from "./platform.js";
 
@@ -53,4 +53,23 @@ export function guideReport(result: GuideResult): string {
 /** The exit code of a guide: 0 with the text, 3 when Ratel has none (the docs link is printed). */
 export function guideExit(result: GuideResult): number {
   return result.found ? EXIT.ok : EXIT.refused;
+}
+
+/**
+ * The lift skill of the Ratel of `RATEL_BASE_URL` (`ratel-lift`, the recipe that lifts an agent
+ * out of its app), for `ratel init` to write; or why it did not come. It never throws: init
+ * writes its other files either way.
+ */
+export async function liftSkill(
+  env: Record<string, string | undefined>,
+): Promise<{ text: string } | { missing: string }> {
+  if (!env.RATEL_API_KEY) return { missing: "RATEL_API_KEY is not set" };
+  try {
+    const text = await platformClient(env).text(`${GUIDES.evals}?skill=ratel-lift`);
+    return text === null
+      ? { missing: "this Ratel has no lift skill (an older version, or evals are off)" }
+      : { text };
+  } catch (error) {
+    return { missing: toCliError(error).message };
+  }
 }
