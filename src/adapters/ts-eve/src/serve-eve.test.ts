@@ -11,11 +11,20 @@ afterEach(async () => {
 type Event = { type: string; data: Record<string, unknown> };
 
 /** A fake eve: it records each session it creates and replays the given events. */
-function fakeEve(turn: { events?: Event[]; reply?: string; data?: unknown; failed?: string }) {
+type ToolEntry = { name: string; description: string; inputSchema?: unknown };
+
+function fakeEve(turn: {
+  events?: Event[];
+  reply?: string;
+  data?: unknown;
+  failed?: string;
+  tools?: ToolEntry[];
+}) {
   const created: { message: string; stubs?: readonly EveStub[] }[] = [];
   const ended = vi.fn(async () => ({}));
   const client: EveClient = {
     health: async () => ({ ok: true }),
+    info: async () => ({ agent: { name: "poster" }, tools: { static: turn.tools ?? [] } }),
     sessions: {
       create: async (input) => {
         created.push(input);
@@ -261,5 +270,115 @@ describe("serve (eve)", () => {
     expect(status).toBe(500);
     expect(body.error.code).toBe("invalid_input");
     expect(eve.created).toEqual([]);
+  });
+
+  const POSTER_TOOLS: ToolEntry[] = [
+    {
+      name: "generate_image",
+      description: "Generates an image.",
+      inputSchema: { type: "object", properties: { prompt: { type: "string" } } },
+    },
+    { name: "research", description: "Researches a topic." },
+  ];
+
+  it("declares the agent's tools from eve's info in each run, with no call", async () => {
+    const eve = fakeEve({ reply: "ok", tools: POSTER_TOOLS });
+    const base = await start(eve.client);
+    const { status, body } = await run(base, { tools: { research: { mode: "live" } } });
+    expect(status).toBe(200);
+    expect(body.declaredTools).toEqual([
+      {
+        name: "generate_image",
+        description: "Generates an image.",
+        inputSchema: { type: "object", properties: { prompt: { type: "string" } } },
+      },
+      { name: "research", description: "Researches a topic." },
+    ]);
+  });
+
+  it("refuses a run that sets a description with override_unsupported, before any session", async () => {
+    const eve = fakeEve({ reply: "ok", tools: POSTER_TOOLS });
+    const base = await start(eve.client);
+    const { status, body } = await run(base, {
+      tools: { research: { mode: "simulated", description: "FIX" } },
+    });
+    expect(status).toBe(500);
+    expect(body.error.code).toBe("override_unsupported");
+    expect(eve.created).toEqual([]);
+  });
+
+  it("takes a run whose description is the tool's own", async () => {
+    const eve = fakeEve({ reply: "ok", tools: POSTER_TOOLS });
+    const base = await start(eve.client);
+    const { status } = await run(base, {
+      tools: {
+        research: { mode: "live", description: "Researches a topic." },
+        generate_image: { mode: "live" },
+      },
+    });
+    expect(status).toBe(200);
+  });
+
+  it("takes the standard input { messages } with one user message", async () => {
+    const eve = fakeEve({ reply: "ok" });
+    const base = await start(eve.client);
+    const { status } = await run(base, {
+      input: { messages: [{ role: "user", content: "a jazz poster" }] },
+    });
+    expect(status).toBe(200);
+    expect(eve.created[0]?.message).toBe("a jazz poster");
+  });
+
+  it("refuses { messages } with a history: an eve session starts from one message", async () => {
+    const eve = fakeEve({ reply: "ok" });
+    const base = await start(eve.client);
+    const { status, body } = await run(base, {
+      input: {
+        messages: [
+          { role: "user", content: "a poster" },
+          { role: "assistant", content: "Which style?" },
+          { role: "user", content: "jazz" },
+        ],
+      },
+    });
+    expect(status).toBe(500);
+    expect(body.error.code).toBe("invalid_input");
+    expect(eve.created).toEqual([]);
+  });
+
+  it("simulates a tool of the agent that the run does not list: its fake answers, or no_fake", async () => {
+    const eve = fakeEve({
+      reply: "ok",
+      tools: POSTER_TOOLS,
+      events: [
+        call("c1", "generate_image", { prompt: "jazz" }),
+        settled("c1", "completed", { output: { url: "https://x/9.png" } }),
+      ],
+    });
+    const base = await start(eve.client, { fakes: { generate_image: { url: "https://x/9.png" } } });
+    const { status, body } = await run(base, { tools: {} });
+    expect(status).toBe(200);
+    expect(eve.created[0]?.stubs).toEqual([
+      {
+        id: "ratel:fake:generate_image",
+        tool: "generate_image",
+        outcome: { response: { url: "https://x/9.png" } },
+      },
+      {
+        id: "ratel:no_fake:research",
+        tool: "research",
+        outcome: {
+          throw: { name: "no_fake", message: "The tool research is simulated and has no fake." },
+        },
+      },
+    ]);
+    expect(body.toolCalls).toEqual([
+      {
+        name: "generate_image",
+        args: { prompt: "jazz" },
+        mode: "simulated",
+        result: { url: "https://x/9.png" },
+      },
+    ]);
   });
 });

@@ -137,15 +137,26 @@ class FunctionTools(Generic[T]):
     """The mapping of plain functions: the default adapter."""
 
     def read(self, tool: Any, key: str | None) -> ToolFacts | None:
-        """Name: the key, else `__name__`. Description: the docstring. Schema: the signature."""
+        """Name: the key, else `__name__`. Description: the docstring. Schema: the signature.
+
+        A `functools.partial` takes the name and docstring of the function it wraps. A callable
+        with no name (an instance with `__call__`) raises `TypeError`: passed through, it would
+        run live in every mode. Give it a name with a mapping key.
+        """
         if not callable(tool):
             return None
-        name = key or getattr(tool, "__name__", None)
+        inner = tool
+        while isinstance(inner, functools.partial):
+            inner = inner.func
+        name = key or getattr(inner, "__name__", None)
         if not name:
-            return None
+            raise TypeError(
+                f"ratel: the tool {tool!r} has no name; pass the tools as a mapping, "
+                "{name: tool}, so each one has the name the model sees"
+            )
         return ToolFacts(
             name=name,
-            description=inspect.getdoc(tool) or "",
+            description=inspect.getdoc(inner) or "",
             input_schema=_schema_of(tool),
         )
 
@@ -449,7 +460,9 @@ def agent_run(run: Callable[[AgentCall], Any], *, fakes: Sequence[ToolFake] = ()
 
     For each run it gives the run its fakes, turns the standard input into messages, calls `run`
     (sync or async) with them, and flushes telemetry. The output is what `run` returns; tool calls
-    go in the run response through the wrapped tools, and usage through `record_usage`.
+    go in the run response through the wrapped tools, and usage through `record_usage`. When the
+    run request carries a `traceparent` and OpenTelemetry is installed, `run` runs in that trace:
+    its spans continue the run's trace.
     """
     entries = list(fakes)
 
@@ -462,24 +475,48 @@ def agent_run(run: Callable[[AgentCall], Any], *, fakes: Sequence[ToolFake] = ()
             run_id=args.run_id,
             traceparent=args.traceparent,
         )
+        token = _attach_trace(args.traceparent)
         try:
             result = run(call)
         except BaseException:
             flush_telemetry()
             raise
+        finally:
+            _detach_trace(token)
         if inspect.isawaitable(result):
-            return _flushed(result)
+            return _flushed(result, args.traceparent)
         flush_telemetry()
         return result
 
     return run_function
 
 
-async def _flushed(result: Awaitable[Any]) -> Any:
+async def _flushed(result: Awaitable[Any], traceparent: str | None) -> Any:
+    # The run's coroutine runs here, in the task of the serve loop: the trace is attached again.
+    token = _attach_trace(traceparent)
     try:
         return await result
     finally:
+        _detach_trace(token)
         flush_telemetry()
+
+
+def _attach_trace(traceparent: str | None) -> Any:
+    """Make the run's W3C trace context the current one, when OpenTelemetry is installed."""
+    if not traceparent:
+        return None
+    try:
+        from opentelemetry import context, propagate
+    except ImportError:
+        return None
+    return context.attach(propagate.extract({"traceparent": traceparent}))
+
+
+def _detach_trace(token: Any) -> None:
+    if token is not None:
+        from opentelemetry import context
+
+        context.detach(token)
 
 
 def serve_agent(

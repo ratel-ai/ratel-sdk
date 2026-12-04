@@ -3,7 +3,7 @@ import { FakeTable, fake as makeFake, type ToolFake } from "../serve/fakes.js";
 import { activeRun, declareRunTools } from "../serve/scope.js";
 import { simulate } from "../serve/simulate.js";
 import { ToolCallError, type ToolCallInfo, tool } from "../serve/tool.js";
-import { sendAgentCatalog } from "./catalog.js";
+import { keepOutsideTools, sendAgentCatalog } from "./catalog.js";
 
 /** What the hook reads of one tool: see {@link ToolsAdapter.read}. */
 export interface ToolFacts {
@@ -101,9 +101,10 @@ export interface ToolsAdapter<T, F extends ToolTyping = ToolTyping> {
   /**
    * A copy of the tool whose calls go through `call`. The copy gives `call` the input of the call
    * and a function that runs the real tool with the same arguments, and answers with what `call`
-   * answers.
+   * answers: outside a run, what the real tool returned, as it is; inside a run, a promise, or an
+   * async iterable when a live tool streams (`async *execute`).
    */
-  wrap(tool: T, call: (input: unknown, real: () => unknown) => Promise<unknown>): T;
+  wrap(tool: T, call: (input: unknown, real: () => unknown) => unknown): T;
   /**
    * A copy of the tool with another description, the one the model sees. With no `describe`, a
    * run that sets a description fails with the code `override_unsupported`.
@@ -175,6 +176,7 @@ export function ratelTools<T, TOOLS extends Record<string, T> | readonly T[]>(
         ]),
       );
   if (activeRun()) sendCatalog();
+  else keepOutsideTools(options.agent, definitions);
   return result as unknown as TOOLS;
 }
 
@@ -191,12 +193,15 @@ function hookOne<T>(
   if (hookedName(original) !== facts.name) {
     hooked = adapter.wrap(original, (input, real) => {
       sendCatalog();
+      // Outside a run the tool runs as before: its result as it is, a stream too.
+      if (!activeRun()) return real();
       const found =
         given.find(facts.name, original) ?? activeRun()?.fakes.find(facts.name, original);
       return modeCall(facts, found, input, real);
     });
   }
-  const description = activeRun()?.tools[facts.name]?.description;
+  const run = activeRun();
+  const description = run?.tools[facts.name]?.description;
   if (typeof description === "string" && description !== facts.description) {
     if (typeof adapter.describe !== "function") {
       throw new ToolCallError(
@@ -206,6 +211,11 @@ function hookOne<T>(
     }
     hooked = adapter.describe(hooked, description);
   }
+  // What the model sees in this run: the run checks it got the description it asked for.
+  run?.shown.set(
+    facts.name,
+    typeof description === "string" ? description : (facts.description ?? ""),
+  );
   if (hooked !== null && typeof hooked === "object" && hookedName(hooked) !== facts.name) {
     Object.defineProperty(hooked, HOOKED, { value: facts.name, enumerable: false });
   }
@@ -223,11 +233,53 @@ function modeCall(
   found: { fake: unknown } | undefined,
   input: unknown,
   real: () => unknown,
-): Promise<unknown> {
+): Promise<unknown> | AsyncIterable<unknown> {
+  const args = (input ?? {}) as Record<string, unknown>;
+  const mode = activeRun()?.tools[facts.name]?.mode ?? "simulated";
+  if (mode === "live") {
+    // The tool runs now: a stream goes on to the framework value by value.
+    let result: unknown;
+    try {
+      result = real();
+    } catch (error) {
+      return tool(facts.name, { execute: async () => Promise.reject(error) })(args);
+    }
+    if (isAsyncIterable(result)) return relay(facts.name, args, result);
+    return tool(facts.name, { execute: async () => result })(args);
+  }
   return tool(facts.name, {
     execute: async () => real(),
     fake: fakeHandler(facts, found, input),
-  })((input ?? {}) as Record<string, unknown>);
+  })(args);
+}
+
+// A live stream, passed on value by value. The call is recorded when it ends, with its last value.
+async function* relay(
+  name: string,
+  args: Record<string, unknown>,
+  stream: AsyncIterable<unknown>,
+): AsyncGenerator<unknown> {
+  let last: unknown;
+  let failure: { error: unknown } | undefined;
+  try {
+    for await (const value of stream) {
+      last = value;
+      yield value;
+    }
+  } catch (error) {
+    failure = { error };
+  }
+  await tool(name, {
+    execute: async () => (failure ? Promise.reject(failure.error) : last),
+  })(args);
+}
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof (value as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === "function"
+  );
 }
 
 // The fake of one call: the one found, else Ratel's simulator inside a Ratel sandbox, else none

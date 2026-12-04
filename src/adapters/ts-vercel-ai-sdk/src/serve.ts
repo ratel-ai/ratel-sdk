@@ -6,6 +6,7 @@ import {
   recordUsage,
   type ServeHandle,
   type ServeOptions,
+  sendToolCatalogs,
   serveAgent,
 } from "@ratel-ai/sdk/tools";
 import type { ModelMessage, Tool, ToolSet } from "ai";
@@ -91,10 +92,11 @@ export interface WithRatelOptions {
 }
 
 /**
- * The agent's tools in its Ratel catalog, for production: the catalog goes out at the first call
- * of one of its tools, and again when it changes; outside a run the tools run as before. Takes
- * the tools (with `{ agent }`), the settings of a `ToolLoopAgent`, or the agent; returns the same
- * kind.
+ * The agent's tools in its Ratel catalog, for production; outside a run the tools run as before,
+ * a streaming tool too. With an agent or its settings, the catalog goes out at each call of the
+ * agent (`generate` or `stream`) when it changed; with the tools only, at the first call of one
+ * of them. Takes the tools (with `{ agent }`), the settings of a `ToolLoopAgent`, or the agent;
+ * returns the same kind.
  */
 export function withRatel<A extends AiSdkAgent>(agent: A, options?: WithRatelOptions): A;
 export function withRatel<S extends { tools?: ToolSet; id?: string; model: unknown }>(
@@ -106,14 +108,28 @@ export function withRatel(target: object, options: WithRatelOptions = {}): objec
   const settings = settingsOf(target);
   if (settings) {
     const agent = target as AiSdkAgent;
-    const tools = wrapNamed(agent.tools ?? {}, options.agent ?? agent.id);
-    return withSettings(agent, { ...settings, tools });
+    const name = options.agent ?? agent.id;
+    const tools = wrapNamed(agent.tools ?? {}, name);
+    return withSettings(agent, { ...settings, tools, prepareCall: sendingCatalog(settings, name) });
   }
   if (isSettings(target)) {
-    const tools = wrapNamed(target.tools ?? {}, options.agent ?? target.id);
-    return { ...target, tools };
+    const name = options.agent ?? target.id;
+    const tools = wrapNamed(target.tools ?? {}, name);
+    return { ...target, tools, prepareCall: sendingCatalog(target, name) };
   }
   return wrapNamed(target as ToolSet, options.agent);
+}
+
+type PrepareCall = (args: Record<string, unknown>) => unknown;
+
+// Each call of the agent (generate or stream) sends its catalog first, once per change: an agent
+// whose tools are never called still has one. Its own `prepareCall` runs after.
+function sendingCatalog(settings: Settings, agent: string | undefined): PrepareCall {
+  const own = settings.prepareCall as PrepareCall | undefined;
+  return (args) => {
+    sendToolCatalogs(agent);
+    return own ? own(args) : args;
+  };
 }
 
 type Settings = Record<string, unknown> & {
@@ -121,6 +137,7 @@ type Settings = Record<string, unknown> & {
   id?: string;
   callOptionsSchema?: unknown;
   output?: unknown;
+  prepareCall?: unknown;
 };
 
 function wrapNamed(tools: ToolSet, agent: string | undefined): ToolSet {
