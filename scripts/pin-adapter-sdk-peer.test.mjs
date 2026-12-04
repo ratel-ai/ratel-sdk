@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { pinAdapterSdkPeerFile, workspaceSpecifiers } from "./pin-adapter-sdk-peer.mjs";
-import { SDK_ADAPTER_PEER_RANGE } from "./release-units.mjs";
+import {
+  ADAPTER_UNITS,
+  dirOf,
+  SDK_ADAPTER_PEER_FLOOR,
+  SDK_ADAPTER_PEER_RANGE,
+} from "./release-units.mjs";
 
 test("writes the floor range over the SDK peer and dev, leaving every other dep alone", () => {
   const dir = mkdtempSync(join(tmpdir(), "ratel-pin-"));
@@ -71,5 +76,22 @@ test("each new TS adapter of the stack has only the SDK as a workspace dependenc
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+});
+
+test("the TS floor is not above the in-repo SDK, and every Python adapter requires the same ratel-ai floor", () => {
+  const root = join(import.meta.dirname, "..");
+  const sdk = JSON.parse(readFileSync(join(root, "src/sdk/ts/package.json"), "utf8")).version;
+  const parts = (v) => v.split("-")[0].split(".").map(Number);
+  const [f, s] = [parts(SDK_ADAPTER_PEER_FLOOR), parts(sdk)];
+  const cmp = f[0] - s[0] || f[1] - s[1] || f[2] - s[2];
+  assert.ok(cmp <= 0, `SDK_ADAPTER_PEER_FLOOR ${SDK_ADAPTER_PEER_FLOOR} is above the in-repo SDK ${sdk}`);
+  for (const unit of ADAPTER_UNITS.pypi) {
+    const file = join(root, dirOf(unit), "pyproject.toml");
+    // A Python adapter lands in its own PR of the stack; check the ones present here.
+    if (!existsSync(file)) continue;
+    const match = readFileSync(file, "utf8").match(/"ratel-ai>=([^,"]+)/);
+    assert.ok(match, `${file} must require ratel-ai>=<floor>`);
+    assert.equal(match[1], SDK_ADAPTER_PEER_FLOOR, `${unit}: the ratel-ai floor and SDK_ADAPTER_PEER_FLOOR move together`);
   }
 });
