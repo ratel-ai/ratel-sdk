@@ -1,4 +1,4 @@
-import { type Agent, type FunctionTool, run, type ToolExecuteArgument } from "@openai/agents";
+import { Agent, type FunctionTool, Handoff, run, type ToolExecuteArgument } from "@openai/agents";
 import { ToolCallError } from "@ratel-ai/sdk/serve";
 import {
   type AgentMessage,
@@ -8,6 +8,7 @@ import {
   recordUsage,
   type ServeHandle,
   type ServeOptions,
+  sendToolCatalogs,
   serveAgent,
   type ToolsAdapter,
   type ToolTyping,
@@ -98,23 +99,18 @@ type AnyAgent = Agent<any, any>;
 /**
  * Serve an OpenAI Agents `Agent` on Ratel's run contract: the entry point of the agent's image.
  * Each run calls `run()` of `@openai/agents` with the run's messages, on a clone of the agent
- * whose function tools take the run's modes and descriptions; the tools go in the agent's
- * catalog. The output is the run's `finalOutput`. `fakes` answer the tools in mode `simulated`.
+ * (see {@link withRatel}): its function tools, the tools of its MCP servers and those of the
+ * agents it hands off to take the run's modes and descriptions, and go in their agent's catalog.
+ * The output is the run's `finalOutput`. `fakes` answer the tools in mode `simulated`.
  */
 export function serve(
   agent: AnyAgent,
   options: OpenAIAgentsServeOptions = {},
 ): Promise<ServeHandle> {
   const { agent: name, ...rest } = options;
-  const catalog = name ?? agent.name;
+  const served = onRatel(agent, catalogName(agent, name));
   return serveAgent(async (call) => {
-    const tools = ratelTools(agent.tools as AgentTool[], openAIAgentsToolsMapping(), {
-      agent: catalog,
-    });
-    const result = await run(
-      agent.clone({ tools: tools as AnyAgent["tools"] }),
-      inputItems(call.messages) as never,
-    );
+    const result = await run(served, inputItems(call.messages) as never);
     const usage = (
       result as { state?: { usage?: { inputTokens?: number; outputTokens?: number } } }
     ).state?.usage;
@@ -136,20 +132,76 @@ export interface WithRatelOptions {
 
 /**
  * The agent's tools in its Ratel catalog, for production: returns a clone of the agent whose
- * catalog goes out at the first call of one of its tools, and again when it changes. Outside a
- * run, the tools run as before. Takes no fakes.
+ * catalog goes out at its first turn, and again when it changes, whether or not the model calls
+ * a tool. Outside a run, the tools run as before. Takes no fakes.
+ *
+ * Every tool the agent can reach is on Ratel: its function tools, the tools of its MCP servers
+ * (read at each turn, as the SDK lists them) and, recursively, those of the agents it hands off
+ * to, listed or through `handoff(agent)`, each in its own catalog. The agents you pass do not
+ * change. A clone made later with `agent.clone(...)` is a plain agent again.
  */
 export function withRatel<A extends AnyAgent>(agent: A, options: WithRatelOptions = {}): A {
-  const name = options.agent ?? agent.name;
-  if (typeof name !== "string" || name === "") {
+  return onRatel(agent, catalogName(agent, options.agent));
+}
+
+const ON_RATEL = Symbol.for("@ratel-ai/openai-agents.catalog");
+
+function catalogName(agent: AnyAgent, name: string | undefined): string {
+  const catalog = name ?? agent.name;
+  if (typeof catalog !== "string" || catalog === "") {
     throw new TypeError(
       "ratel: withRatel needs the agent's name: { agent: \"...\" }, or the agent's `name`.",
     );
   }
-  const tools = ratelTools(agent.tools as AgentTool[], openAIAgentsToolsMapping(), {
-    agent: name,
-  });
-  return agent.clone({ tools: tools as AnyAgent["tools"] }) as A;
+  return catalog;
+}
+
+// A clone of the agent whose `getAllTools` (function and MCP tools, at each turn) goes through
+// the tools hook, and whose handoffs lead to clones of the same kind. `seen` keeps one clone per
+// agent, so a cycle of handoffs ends.
+function onRatel<A extends AnyAgent>(
+  agent: A,
+  catalog: string,
+  seen = new Map<AnyAgent, AnyAgent>(),
+): A {
+  if ((agent as { [ON_RATEL]?: string })[ON_RATEL] === catalog) return agent;
+  const done = seen.get(agent);
+  if (done) return done as A;
+  const clone = agent.clone({});
+  seen.set(agent, clone);
+  Object.defineProperty(clone, ON_RATEL, { value: catalog });
+  const getAllTools = clone.getAllTools;
+  clone.getAllTools = async function (this: AnyAgent, ...args: Parameters<typeof getAllTools>) {
+    const tools = await getAllTools.apply(this, args);
+    const wrapped = ratelTools(tools as AgentTool[], openAIAgentsToolsMapping(), {
+      agent: catalog,
+    }) as typeof tools;
+    // Each turn of the agent sends its catalog when it changed: an agent whose tools are never
+    // called still has one.
+    sendToolCatalogs(catalog);
+    return wrapped;
+  };
+  clone.handoffs = agent.handoffs.map((h) => handedTo(h, seen)) as AnyAgent["handoffs"];
+  return clone as A;
+}
+
+// A handoff that leads to an agent on Ratel. A `Handoff` from `handoff(agent)` is copied around
+// the clone of its agent; one whose function returns another agent gets a clone of that one.
+function handedTo(h: AnyAgent | Handoff, seen: Map<AnyAgent, AnyAgent>): AnyAgent | Handoff {
+  if (h instanceof Agent) return onRatel(h, catalogName(h, undefined), seen);
+  if (!(h instanceof Handoff)) return h;
+  const target = h.agent as AnyAgent | undefined;
+  const known =
+    target instanceof Agent ? onRatel(target, catalogName(target, undefined), seen) : undefined;
+  const invoke = h.onInvokeHandoff;
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(h)), h) as Handoff;
+  if (known) copy.agent = known;
+  copy.onInvokeHandoff = async (...args: Parameters<Handoff["onInvokeHandoff"]>) => {
+    const handed = (await invoke.apply(h, args)) as AnyAgent;
+    if (known && handed === target) return known;
+    return handed instanceof Agent ? onRatel(handed, catalogName(handed, undefined)) : handed;
+  };
+  return copy;
 }
 
 // The run's messages as input items of `run()`: an assistant's text becomes an output message.

@@ -94,26 +94,43 @@ export interface MastraServeOptions extends AgentRunOptions, ServeOptions {
 export function serve(agent: Agent, options: MastraServeOptions = {}): Promise<ServeHandle> {
   const { agent: name, ...rest } = options;
   const catalog = name ?? agent.name;
-  return serveAgent(async (call) => {
-    const tools = (await agent.listTools()) as Record<string, MastraToolShape>;
-    const wrapped = ratelTools(tools, mastraToolsMapping(), withName(catalog));
-    const result = (await withToolsFor(agent, wrapped, (run) =>
-      run.generate(call.messages as never),
-    )) as {
-      text?: string;
-      object?: unknown;
-      totalUsage?: { inputTokens?: number; outputTokens?: number };
-      usage?: { inputTokens?: number; outputTokens?: number };
-    };
-    const usage = result.totalUsage ?? result.usage;
-    if (usage) {
-      recordUsage({
-        ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
-        ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
-      });
-    }
-    return result.object !== undefined ? result.object : result.text;
-  }, rest);
+  // With no `Agent.__fork`, a run sets its tools on the agent itself: runs take turns, so one
+  // run's tools (and its descriptions) never reach another.
+  const forks = typeof (agent as unknown as Forkable).__fork === "function";
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
+    if (forks) return fn();
+    const next = turn.then(fn, fn);
+    turn = next.catch(() => {});
+    return next;
+  };
+  return serveAgent((call) => inTurn(() => runOnce(agent, catalog, call)), rest);
+}
+
+// One run: the agent with the run's tools answers the run's messages.
+async function runOnce(
+  agent: Agent,
+  catalog: string | undefined,
+  call: { messages: unknown[] },
+): Promise<unknown> {
+  const tools = (await agent.listTools()) as Record<string, MastraToolShape>;
+  const wrapped = ratelTools(tools, mastraToolsMapping(), withName(catalog));
+  const result = (await withToolsFor(agent, wrapped, (run) =>
+    run.generate(call.messages as never),
+  )) as {
+    text?: string;
+    object?: unknown;
+    totalUsage?: { inputTokens?: number; outputTokens?: number };
+    usage?: { inputTokens?: number; outputTokens?: number };
+  };
+  const usage = result.totalUsage ?? result.usage;
+  if (usage) {
+    recordUsage({
+      ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
+      ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
+    });
+  }
+  return result.object !== undefined ? result.object : result.text;
 }
 
 /** Options of {@link withRatel}. */
