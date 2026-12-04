@@ -20,6 +20,17 @@ export const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
  */
 export const aiSdkMajor = Number.parseInt(process.env.AI_SDK_VERSION ?? "7", 10);
 
+/**
+ * Whether this row's `ai` runs a tool whose `execute` is an async generator: `ai` iterates one
+ * from 5.0.11 (`executeTool`); 5.0.0 to 5.0.10 call `execute` and take the generator as the output.
+ */
+export const aiSdkStreamsTools = (() => {
+  const [major = 7, minor = 0, patch = 0] = (process.env.AI_SDK_VERSION ?? "7.0.0")
+    .split(".")
+    .map((part) => Number.parseInt(part, 10));
+  return major > 5 || (major === 5 && (minor > 0 || patch >= 11));
+})();
+
 /** Replays canned provider results in call order, recording what it was called with. */
 export class MockLanguageModelV2 {
   readonly specificationVersion = "v2";
