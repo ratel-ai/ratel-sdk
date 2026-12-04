@@ -282,6 +282,14 @@ async def test_with_ratel_sends_the_catalog_at_the_first_run(logger: _Logger) ->
     assert len(logger.events) == sent
 
 
+async def test_with_ratel_sends_the_catalog_when_the_model_calls_no_tool(logger: _Logger) -> None:
+    agent = with_ratel(make_agent(scripted(None)))
+    await agent.run("Hi", deps="acme")
+    sent = {event["attributes"]["ratel.catalog.id"] for event in logger.events}
+    assert sent == {"lookup_order", "refund_order", "create_issue"}
+    assert {event["attributes"]["gen_ai.agent.name"] for event in logger.events} == {"support"}
+
+
 async def test_with_ratel_outside_a_run_runs_the_real_tools() -> None:
     agent = with_ratel(make_agent(scripted("create_issue", {"title": "Broken"})))
     result = await agent.run("Hi", deps="acme")
