@@ -70,6 +70,7 @@ export function serve(
 ): Promise<ServeHandle> {
   const { agent, fakes, ...rest } = serveOptions;
   const base = originalOf(options);
+  refuseSameNames(base);
   return serveAgent(
     async (call) => {
       // The servers are built inside the run: the run's descriptions apply, and the run response
@@ -105,6 +106,7 @@ function originalOf(options: Options): Options {
 
 // The options with the tools of each in-process MCP server wrapped, and Ratel's hooks.
 function withTools(options: Options, agent: string | undefined): Options {
+  refuseSameNames(options);
   const servers: Record<string, McpServerConfig> = {};
   // The tools that answer their own modes, by the name the model sees: mcp__<key>__<tool>.
   const inProcess: string[] = [];
@@ -125,6 +127,26 @@ function withTools(options: Options, agent: string | undefined): Options {
 }
 
 type SdkServer = Extract<McpServerConfig, { type: "sdk" }>;
+
+// A tool's name in a run is its bare name: two in-process servers with a tool of the same name
+// would share one mode, one fake and one catalog entry, so they are refused.
+function refuseSameNames(options: Options): void {
+  const owner = new Map<string, string>();
+  for (const [key, server] of Object.entries(options.mcpServers ?? {})) {
+    if (server.type !== "sdk") continue;
+    const registered = (server.instance as unknown as ServerInternals)._registeredTools ?? {};
+    for (const [name, entry] of Object.entries(registered)) {
+      if (entry.enabled === false) continue;
+      const first = owner.get(name);
+      if (first !== undefined) {
+        throw new TypeError(
+          `ratel: the tool ${name} is on the in-process MCP servers ${first} and ${key}. A run sets a tool's mode by its name, so give each tool its own name.`,
+        );
+      }
+      owner.set(name, key);
+    }
+  }
+}
 
 // What an MCP server keeps of each tool it registered (see McpServer of @modelcontextprotocol/sdk).
 interface RegisteredTool {
@@ -272,6 +294,10 @@ function outputOf(result: ResultMessage | undefined, structured: boolean): unkno
     throw new Error(
       `ratel: query() ended with ${result.subtype}${errors.length ? `: ${errors.join("; ")}` : ""}.`,
     );
+  }
+  // An API error ends with subtype success and is_error: its text is the error, not an answer.
+  if (result.is_error) {
+    throw new Error(`ratel: query() ended with an error: ${result.result}`);
   }
   return structured ? result.structured_output : result.result;
 }

@@ -24,6 +24,7 @@ const model = vi.hoisted(() => ({
   prompts: [] as unknown[],
   options: [] as unknown[],
   subtype: "success",
+  isError: false,
   structured: undefined as unknown,
 }));
 
@@ -103,7 +104,8 @@ async function* scripted(prompt: unknown, options: Options) {
   yield {
     type: "result",
     subtype: model.subtype,
-    result: JSON.stringify(results),
+    is_error: model.isError,
+    result: model.isError ? "API Error: 529 Overloaded" : JSON.stringify(results),
     structured_output: model.structured,
     errors: model.subtype === "success" ? undefined : ["too many turns"],
     usage: { input_tokens: 100, output_tokens: 20 },
@@ -145,6 +147,7 @@ afterEach(async () => {
   model.prompts = [];
   model.options = [];
   model.subtype = "success";
+  model.isError = false;
   model.structured = undefined;
 });
 
@@ -328,6 +331,29 @@ describe("serve(options, { agent, fakes })", () => {
     const { status, body } = await post(handle, {}, { input: "Hi." });
     expect(status).toBe(500);
     expect(body.error.message).toMatch(/error_max_turns: too many turns/);
+  });
+
+  it("fails the run when the result is a success with is_error (an API error)", async () => {
+    model.isError = true;
+    const handle = await start(agentOptions());
+    const { status, body } = await post(handle, {}, { input: "Hi." });
+    expect(status).toBe(500);
+    expect(body.error.message).toMatch(/API Error: 529 Overloaded/);
+  });
+
+  it("refuses two in-process servers with a tool of the same name", () => {
+    const search = (from: string) =>
+      tool("search", `Searches ${from}.`, { query: z.string() }, async () => text(from));
+    const options: Options = {
+      mcpServers: {
+        shop: createSdkMcpServer({ name: "shop", tools: [search("the shop")] }),
+        docs: createSdkMcpServer({ name: "docs", tools: [search("the docs")] }),
+      },
+    };
+    expect(() => serve(options, { agent: "support" })).toThrow(
+      /search.*in-process MCP servers shop and docs/,
+    );
+    expect(() => withRatel(options, { agent: "support" })).toThrow(/search/);
   });
 
   it("takes { messages }: system messages join the system prompt, user messages the prompt", async () => {
