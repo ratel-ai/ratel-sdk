@@ -55,7 +55,7 @@ Each run sets the mode of each tool. The adapter turns the modes into
 | `recorded`  | the fixtures of the run with the same arguments. Other arguments fail with `no_fixture` |
 | `live`      | the tool                                                                          |
 
-A tool of the agent that ratel.yaml does not list is `simulated`, so it never runs live unasked.
+A tool of the agent that ratel.yaml does not list is `simulated`, so it never runs live unasked. A tool with no `execute` (a provider tool such as `web_search`) runs at the model provider: eve cannot stub it, so the run leaves it as it is.
 Stubs address the tools of the root agent. A
 subagent's tools run as the subagent decides, so simulate the tool that calls the subagent.
 
