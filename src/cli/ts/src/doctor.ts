@@ -17,23 +17,27 @@ export interface DoctorCheck {
 /** What `ratel doctor --json` prints. */
 export interface DoctorResult {
   checks: DoctorCheck[];
-  /** The smoke run, when it ran. */
+  /** The run of the `run` check, when it ran. */
   run?: LocalRunResult;
   exit: ExitCode;
 }
 
 export interface DoctorOptions {
   file: string;
-  /** Run the smoke run: build and start the image, then run input.example with every tool simulated. */
+  /**
+   * Run the `run` check: build and start the image with the secrets of ratel.yaml unset, then run
+   * input.example with every tool simulated.
+   */
   run: boolean;
   /** The platform of the build, as `ratel push` builds it. Default: the platform of Docker. */
   platform?: string;
 }
 
 /**
- * `ratel doctor`: what the smoke check of Ratel would find, before a push. The checks of the
- * files come first; the smoke run builds and starts the image and runs `input.example` with every
- * tool simulated, as Ratel does for each new version.
+ * `ratel doctor`: what Ratel would find, before a push. The checks of the files come first. The
+ * `run` check (ADR 0019) builds and starts the image with the secrets of ratel.yaml unset, runs
+ * `input.example` with every tool simulated, and passes when the run answers, no call fails with
+ * `no_fake` or runs live, and each tool of ratel.yaml is declared by the run or called in it.
  */
 export async function doctor(options: DoctorOptions, io: CommandIo): Promise<DoctorResult> {
   const checks: DoctorCheck[] = [];
@@ -81,7 +85,7 @@ export async function doctor(options: DoctorOptions, io: CommandIo): Promise<Doc
   if (checks.some((c) => c.status === "fail")) return { checks, exit: EXIT.failed };
   if (!options.run) return { checks, exit: EXIT.ok };
 
-  // The smoke check of Ratel: input.example, every tool simulated.
+  // The run check: input.example, every tool simulated, the secrets of ratel.yaml unset.
   let run: LocalRunResult;
   try {
     run = await runLocal(
@@ -89,45 +93,35 @@ export async function doctor(options: DoctorOptions, io: CommandIo): Promise<Doc
         file: options.file,
         params: [],
         tools: tools.map((name) => `${name}=simulated`),
+        withholdSecrets: true,
         ...(options.platform ? { platform: options.platform } : {}),
       },
       io,
     );
   } catch (error) {
     const cli = toCliError(error);
-    add("smoke", "fail", `The smoke run did not start: ${cli.message}`);
+    add("run", "fail", `The run check did not start: ${cli.message}`);
     return redacted({ checks, exit: cli.exit }, config.secrets ?? [], io.env);
   }
   const timeout = (config.run?.timeoutSeconds ?? 300) * 1000;
+  const unset = (config.secrets ?? []).length > 0 ? ", with the secrets of ratel.yaml unset" : "";
   if (run.error) {
     add(
-      "smoke",
+      "run",
       "fail",
-      `The smoke run failed: ${run.error.code}: ${run.error.message}${run.contractError ? " (a contract error)" : ""}`,
+      `The run check failed${unset}: ${run.error.code}: ${run.error.message}${run.contractError ? " (a contract error)" : ""}. The entry must answer in simulated mode without the app's secrets`,
     );
   } else if (run.durationMs > timeout) {
-    add("smoke", "fail", `The smoke run took ${run.durationMs} ms, more than run.timeoutSeconds`);
+    add("run", "fail", `The run check took ${run.durationMs} ms, more than run.timeoutSeconds`);
   } else {
     add(
-      "smoke",
+      "run",
       "ok",
-      `smoke run: input.example answered in ${run.durationMs} ms with every tool simulated`,
+      `run check: input.example answered in ${run.durationMs} ms with every tool simulated${unset}`,
     );
     add("reply", "ok", `Reply: ${short(run.response?.output ?? null)}`);
   }
-  if (run.response) {
-    const failed = (run.response.toolCalls ?? []).flatMap((call) => {
-      const { name, error } = call as { name?: string; error?: { code?: string } };
-      return error ? [`${name}: ${error.code}`] : [];
-    });
-    add(
-      "tools",
-      failed.length > 0 ? "warn" : "ok",
-      failed.length > 0
-        ? `Tool calls failed in the smoke run: ${unique(failed).join(", ")}. A simulated tool needs a fake`
-        : `Tool calls: ${(run.response.toolCalls ?? []).length}, none failed`,
-    );
-  }
+  if (run.response) toolsCheck(tools, run.response, add);
   const exit = checks.some((c) => c.status === "fail") ? EXIT.failed : EXIT.ok;
   return redacted({ checks, run, exit }, config.secrets ?? [], io.env);
 }
@@ -156,6 +150,53 @@ function redacted(
 }
 
 type Add = (id: string, status: DoctorCheck["status"], message: string) => void;
+
+/**
+ * The tools of the run check: a call that fails with `no_fake` or runs live fails, and so does a
+ * tool of ratel.yaml that the run neither lists in `declaredTools` nor calls (a misspelled name,
+ * or a tool the entry never wraps).
+ */
+function toolsCheck(tools: string[], response: NonNullable<LocalRunResult["response"]>, add: Add) {
+  const calls = (response.toolCalls ?? []) as {
+    name?: string;
+    mode?: string;
+    error?: { code?: string };
+  }[];
+  const declared = ((response as { declaredTools?: { name?: string }[] }).declaredTools ?? []).map(
+    (tool) => tool.name,
+  );
+  const seen = new Set([...declared, ...calls.map((call) => call.name)]);
+  const noFake = unique(
+    calls.filter((c) => c.error?.code === "no_fake").map((c) => `${c.name}: no_fake`),
+  );
+  const live = unique(calls.filter((c) => c.mode === "live").map((c) => `${c.name} ran live`));
+  const missing = tools.filter((name) => !seen.has(name));
+  const otherErrors = unique(
+    calls
+      .filter((c) => c.error && c.error.code !== "no_fake")
+      .map((c) => `${c.name}: ${c.error?.code}`),
+  );
+  const problems = [
+    ...(noFake.length ? [`${noFake.join(", ")} (a simulated tool needs a fake)`] : []),
+    ...(live.length ? [`${live.join(", ")} (every tool must be simulated)`] : []),
+    ...(missing.length
+      ? [
+          `not declared by the run nor called: ${missing.join(", ")} (check the name in ratel.yaml, and that the eval entry wraps it)`,
+        ]
+      : []),
+  ];
+  if (problems.length > 0) {
+    add("tools", "fail", `Tools: ${problems.join("; ")}`);
+  } else if (otherErrors.length > 0) {
+    add("tools", "warn", `Tool calls failed in the run check: ${otherErrors.join(", ")}`);
+  } else {
+    add(
+      "tools",
+      "ok",
+      `Tools: ${tools.length} of ratel.yaml declared or called; ${calls.length} call${calls.length === 1 ? "" : "s"}, none failed`,
+    );
+  }
+}
 
 function portCheck(config: LoadedConfig["config"], dockerfile: string, add: Add) {
   if ((config.run?.mode ?? "http") !== "http") {
@@ -219,7 +260,7 @@ function secretsCheck(
     add(
       "secrets",
       "warn",
-      `Not set on this machine, so the smoke run gets no value: ${missing.join(", ")}. On Ratel, set them in the Secrets of the sandbox`,
+      `Not set on this machine, so ratel run --local gets no value: ${missing.join(", ")}. On Ratel, set them in the Secrets of the sandbox`,
     );
   } else add("secrets", "ok", `Secrets: ${secrets.join(", ")} (names only; set them on Ratel too)`);
 }
@@ -235,14 +276,14 @@ function fakesCheck(dir: string, config: LoadedConfig["config"], add: Add) {
     return;
   }
   const declared = config.tools ?? {};
-  // The smoke check simulates every tool, whatever its mode in ratel.yaml.
+  // The run check simulates every tool, whatever its mode in ratel.yaml.
   const noFake = Object.keys(declared).filter(
     (name) => fakes[name] === undefined || fakes[name] === null,
   );
   const unknown = Object.keys(fakes).filter((name) => !Object.hasOwn(declared, name));
   const problems = [
     ...(noFake.length
-      ? [`no fake, so the smoke check (every tool simulated) gets no_fake: ${noFake.join(", ")}`]
+      ? [`no fake, so the run check (every tool simulated) gets no_fake: ${noFake.join(", ")}`]
       : []),
     ...(unknown.length
       ? [`fakes of tools that ratel.yaml does not list: ${unknown.join(", ")}`]

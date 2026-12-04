@@ -44,8 +44,9 @@ init reads the agent in the folder (default: the folder of -f) and writes its ra
 Dockerfile and its entry. --ci also writes .github/workflows/ratel.yml (run it from the root of the
 repository). It keeps each file that exists, unless --force. --print-prompt prints the setup prompt
 for a coding agent and writes nothing. doctor checks them and, unless --no-run, builds the image
-for --platform (as push does) and runs input.example with every tool simulated, as the smoke check
-of Ratel does. It prints secret names only, never a value.
+for --platform (as push does), starts it with the secrets of ratel.yaml unset and runs
+input.example with every tool simulated: a no_fake call, a live call or a tool that is neither
+declared nor called fails. It prints secret names only, never a value.
 
 Exit codes: 0 ok, 1 the agent failed, 2 usage or ratel.yaml, 3 Ratel refused, 4 Docker or Ratel unavailable.
 `;
