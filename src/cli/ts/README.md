@@ -100,15 +100,33 @@ to `git`:
 - **Forks:** GitHub gives no secrets to a fork's workflow, so a fork's pull request cannot push. The workflow of `ratel init --ci` skips it.
 - **Outside Actions:** `--ci` anywhere else is a usage error, and nothing is built.
 
-## `ratel init --ci`
+## `ratel init`
 
 ```
-ratel init --ci [-f ratel.yaml] [--force] [--print-prompt] [--json]
+ratel init [folder | -f ratel.yaml] [--ci] [--force] [--print-prompt] [--json]
 ```
 
-Run it from the root of the repository. It writes `.github/workflows/ratel.yml` from
-[`templates/ratel.yml`](templates/ratel.yml), with the path of `-f` in `RATEL_CONFIG`. The workflow
-has two jobs:
+It reads the folder of an agent (default: the folder of `-f`, so `.`) and writes what is missing to
+run it on Ratel:
+
+| Agent                                         | Files                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------ |
+| eve                                           | `ratel.yaml`, a Dockerfile that runs `ratel-eve`, `ratel.fakes.json`, the eve channel if there is none |
+| Node.js with `serve()` of `@ratel-ai/sdk/serve` | `ratel.yaml`, a Dockerfile that runs the entry (or its `--outfile` bundle) |
+| Vercel AI SDK, Mastra, OpenAI Agents, LangGraph | `ratel.yaml`, a Dockerfile, and `ratel.serve.ts` to fill in: `serve(agent, { fakes })` of the framework's adapter |
+| Python, pydantic-ai                           | a command-mode `ratel.yaml`, a Dockerfile, and `agent.py` if there is none |
+
+It finds the tools (the files of eve's `agent/tools`, and `tool("name", ...)` calls), and they start
+`simulated`. It finds the names of the secrets in `.env.example`, in `process.env` and `os.environ`
+reads, and from the model SDKs in the dependencies. It never reads a value. It keeps each file that
+exists (a symlink counts) unless you pass `--force`, and it prints what to do next, ending with
+`ratel doctor`. The adapters are listed in [`src/adapters`](../../adapters/README.md).
+
+### `--ci`: the GitHub workflow
+
+`ratel init --ci` writes the same files, and `.github/workflows/ratel.yml` too. Run it from the
+root of the repository. The workflow comes from [`templates/ratel.yml`](templates/ratel.yml), with
+the path of `-f` (or of the folder's `ratel.yaml`) in `RATEL_CONFIG`. The workflow has two jobs:
 
 | Job | When | Command |
 |---|---|---|
@@ -122,8 +140,8 @@ Dependabot gets no secrets, so the `push` job skips it. The `evals` job is a CI 
 regression from the baseline fails it. It is separate from the before/after that Ratel runs on a
 pull request.
 
-- **An existing file:** the command does not replace `.github/workflows/ratel.yml` (also a symlink),
-  and does not write it next to an existing `.github/workflows/ratel.yaml`. Add `--force`.
+- **An existing file:** the command keeps `.github/workflows/ratel.yml` (also a symlink), and does
+  not write it next to an existing `.github/workflows/ratel.yaml`. Add `--force`.
 - **Outside the root:** in a git repository, run it from the root: GitHub reads only the root's
   `.github/workflows`. A `-f` outside the folder of the command is a usage error.
 - **Paths:** the path of `ratel.yaml` may hold letters, digits, spaces and `. _ / -` only. GitHub
@@ -132,6 +150,8 @@ pull request.
   folder of `-f`, and writes nothing. Give the text to a coding agent: it writes `ratel.yaml` and
   the Dockerfile, exposes the agent with `serve()`, adds the workflow and checks it with
   `ratel run --local`.
+- **No agent in the folder:** `--ci` still writes the workflow, and says that it wrote no
+  `ratel.yaml`. Without `--ci`, a folder with no agent is a usage error.
 
 ## `ratel run --local`
 
