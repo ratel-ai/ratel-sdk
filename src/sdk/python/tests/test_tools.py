@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
-import shutil
 import subprocess
 import sys
 import threading
@@ -149,6 +149,32 @@ def test_wraps_a_tool_once_when_it_is_wrapped_twice(start: Callable[..., str]) -
         return ratel_tools(ratel_tools([refund_order], fakes=FAKES))[0](order_id="42")
 
     assert len(post(start(run), {"refund_order": {"mode": "simulated"}})["toolCalls"]) == 1
+
+
+def test_a_partial_is_named_after_its_function_and_never_runs_live_in_a_simulated_run(
+    start: Callable[..., str],
+) -> None:
+    def run(args: RunArgs) -> Any:
+        partial = functools.partial(refund_order, reason="damaged")
+        return ratel_tools([partial], fakes=FAKES)[0](order_id="42")
+
+    body = post(start(run), {"refund_order": {"mode": "simulated"}})
+    assert body["output"] == {"status": "faked"}
+    assert [call["name"] for call in body["toolCalls"]] == ["refund_order"]
+    assert calls == []
+    assert body["declaredTools"][0]["description"] == "Refunds an order."
+
+
+def test_a_callable_without_a_name_is_refused_and_never_passes_through() -> None:
+    class Refund:
+        def __call__(self, order_id: str) -> str:
+            return order_id
+
+    with pytest.raises(TypeError, match="mapping"):
+        ratel_tools([Refund()])
+    # Under a mapping key it has a name.
+    hooked = ratel_tools({"refund": Refund()})
+    assert hooked["refund"](order_id="42") == "42"
 
 
 def test_the_adapter_is_the_second_argument() -> None:
@@ -540,6 +566,30 @@ def test_agent_run_awaits_an_async_agent(start: Callable[..., str]) -> None:
     assert body["output"] == [{"role": "user", "content": "Hi"}]
 
 
+TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+
+def _trace_id() -> str:
+    from opentelemetry import trace
+
+    return format(trace.get_current_span().get_span_context().trace_id, "032x")
+
+
+@pytest.mark.parametrize("kind", ["sync", "async"])
+def test_agent_run_continues_the_runs_trace(start: Callable[..., str], kind: str) -> None:
+    def sync_run(call: AgentCall) -> Any:
+        return _trace_id()
+
+    async def async_run(call: AgentCall) -> Any:
+        return _trace_id()
+
+    run = sync_run if kind == "sync" else async_run
+    body = post(start(agent_run(run)), {}, input="Hi", traceparent=TRACEPARENT)
+    assert body["output"] == "4bf92f3577b34da6a3ce929d0e0e4736"
+    # Without one, the run starts no trace of its own.
+    assert post(start(agent_run(run)), {}, input="Hi")["output"] == "0" * 32
+
+
 def test_agent_run_refuses_an_input_it_cannot_read(start: Callable[..., str]) -> None:
     body = post(start(agent_run(lambda call: "never")), {}, input=42)
     assert body["error"]["code"] == "invalid_input"
@@ -548,15 +598,22 @@ def test_agent_run_refuses_an_input_it_cannot_read(start: Callable[..., str]) ->
 # --- the package --------------------------------------------------------------------------------
 
 
-def test_never_loads_the_native_engine(tmp_path: Path) -> None:
-    package = tmp_path / "ratel_ai"
-    package.mkdir()
-    (package / "__init__.py").write_text("")
-    for module in ("serve.py", "tools.py"):
-        shutil.copy(PACKAGE / module, package / module)
-    script = (
-        "import sys\n"
-        f"sys.path.insert(0, {str(tmp_path)!r})\n"
+# A meta path finder that makes `ratel_ai._native` impossible to import, as on a platform with no
+# prebuilt wheel: the shipped package, not a copy of its modules.
+NO_NATIVE = (
+    "import sys\n"
+    "class NoNative:\n"
+    "    def find_spec(self, name, path=None, target=None):\n"
+    "        if name == 'ratel_ai._native':\n"
+    "            raise ModuleNotFoundError(\"No module named 'ratel_ai._native'\")\n"
+    "sys.meta_path.insert(0, NoNative())\n"
+)
+
+
+def test_never_loads_the_native_engine() -> None:
+    script = NO_NATIVE + (
+        "import ratel_ai\n"
+        "from ratel_ai.serve import serve\n"
         "from ratel_ai.tools import ratel_tools\n"
         "def refund_order(order_id: str) -> dict:\n"
         "    return {'order_id': order_id}\n"
@@ -566,10 +623,18 @@ def test_never_loads_the_native_engine(tmp_path: Path) -> None:
         "assert 'ratel_ai.catalog' not in sys.modules\n"
         "print('ok')\n"
     )
-    result = subprocess.run(
-        [sys.executable, "-I", "-c", script], cwd=tmp_path, capture_output=True, text=True
-    )
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert result.stdout.strip() == "ok", result.stderr
+
+
+def test_the_package_root_loads_its_exports_on_first_use() -> None:
+    import ratel_ai
+
+    assert ratel_ai.ToolCatalog.__name__ == "ToolCatalog"
+    assert ratel_ai.SearchHit.__name__ == "SearchHit"
+    assert all(hasattr(ratel_ai, name) for name in ratel_ai.__all__)
+    with pytest.raises(AttributeError):
+        _ = ratel_ai.no_such_name  # type: ignore[attr-defined]
 
 
 def test_reads_pep_604_hints_from_their_text() -> None:
