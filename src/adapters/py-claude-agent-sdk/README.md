@@ -81,7 +81,9 @@ it:
 2. Wraps the tools of each in-process MCP server (`create_sdk_mcp_server`) for this run. The
    agent's own servers do not change.
 3. Adds `ratel_hooks()` to `options.hooks`. Your own hooks stay, after Ratel's.
-4. Calls `query()` and answers with the result: its text, or its `structured_output` when
+4. Sets `TRACEPARENT` in `options.env` when the run request carries a `traceparent`, so the spans
+   of the `claude` process continue the run's trace.
+5. Calls `query()` and answers with the result: its text, or its `structured_output` when
    `options.output_format` is set. The usage and the cost go in the run response. A result with
    an error (`error_max_turns`...) fails the run.
 
