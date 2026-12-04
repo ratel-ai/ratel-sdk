@@ -1907,6 +1907,9 @@ built on this subpath. It is for adapter authors:
   those tools even when the agent calls none. An adapter calls it on the agent's call path in
   production. A run that sets a description for one of those tools, and no wrapper of the run
   showed it to the model, fails with `override_unsupported`.
+- `refuseOutsideDescriptions(agent?)`: inside a run, fails with `override_unsupported` before
+  the agent runs when the run sets a description for a tool wrapped outside the run. An adapter
+  whose serve takes an agent built at start-up (a compiled graph) calls it when the run starts.
 - `fakeFor<Typing>()`: the package's `fake(tool, fn)`, typed from its tools through a
   `ToolTyping`. `fake("name", fn)` is untyped, for MCP tools and context functions.
 
