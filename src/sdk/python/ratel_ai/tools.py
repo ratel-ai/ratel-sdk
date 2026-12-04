@@ -137,15 +137,26 @@ class FunctionTools(Generic[T]):
     """The mapping of plain functions: the default adapter."""
 
     def read(self, tool: Any, key: str | None) -> ToolFacts | None:
-        """Name: the key, else `__name__`. Description: the docstring. Schema: the signature."""
+        """Name: the key, else `__name__`. Description: the docstring. Schema: the signature.
+
+        A `functools.partial` takes the name and docstring of the function it wraps. A callable
+        with no name (an instance with `__call__`) raises `TypeError`: passed through, it would
+        run live in every mode. Give it a name with a mapping key.
+        """
         if not callable(tool):
             return None
-        name = key or getattr(tool, "__name__", None)
+        inner = tool
+        while isinstance(inner, functools.partial):
+            inner = inner.func
+        name = key or getattr(inner, "__name__", None)
         if not name:
-            return None
+            raise TypeError(
+                f"ratel: the tool {tool!r} has no name; pass the tools as a mapping, "
+                "{name: tool}, so each one has the name the model sees"
+            )
         return ToolFacts(
             name=name,
-            description=inspect.getdoc(tool) or "",
+            description=inspect.getdoc(inner) or "",
             input_schema=_schema_of(tool),
         )
 
