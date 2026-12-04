@@ -17,6 +17,10 @@ export interface RunOptions {
   tools: string[];
   fixtures?: string;
   version?: string;
+  /** The platform of the build (`docker build --platform`). Default: the platform of Docker. */
+  platform?: string;
+  /** Start the container with the secrets of ratel.yaml unset, even when this shell has them. */
+  withholdSecrets?: boolean;
 }
 
 interface ErrorBody {
@@ -48,14 +52,16 @@ export async function runLocal(options: RunOptions, io: CommandIo): Promise<Loca
   await checkDocker(io.docker);
   const image = await resolveImage(io.docker, loaded, {
     image: options.image,
+    ...(options.platform ? { platform: options.platform } : {}),
     progress: io.progress,
   });
   const started = Date.now();
   const mode = loaded.config.run?.mode ?? "http";
+  const secrets = options.withholdSecrets ? withheldSecretArgs(loaded) : secretArgs(io, loaded);
   const result =
     mode === "command"
-      ? await runCommand(io, loaded, image, request)
-      : await runHttp(io, loaded, image, request);
+      ? await runCommand(io, loaded, image, request, secrets)
+      : await runHttp(io, loaded, image, request, secrets);
   return { mode, image: image.ref, request, ...result, durationMs: Date.now() - started };
 }
 
@@ -169,6 +175,12 @@ function secretArgs(io: CommandIo, loaded: LoadedConfig): string[] {
   ];
 }
 
+/** No secret value: only the names, so the agent can say which one it misses. */
+function withheldSecretArgs(loaded: LoadedConfig): string[] {
+  const names = loaded.config.secrets ?? [];
+  return names.length > 0 ? ["-e", `RATEL_SECRET_NAMES=${names.join(",")}`] : [];
+}
+
 type Outcome = Pick<LocalRunResult, "response" | "error" | "contractError" | "logs">;
 
 async function runHttp(
@@ -176,6 +188,7 @@ async function runHttp(
   loaded: LoadedConfig,
   image: LocalImage,
   request: Record<string, unknown>,
+  secrets: string[],
 ): Promise<Outcome> {
   const port = loaded.config.run?.port ?? 8080;
   const started = await io.docker.exec([
@@ -185,7 +198,7 @@ async function runHttp(
     `127.0.0.1::${port}`,
     "-e",
     `PORT=${port}`,
-    ...secretArgs(io, loaded),
+    ...secrets,
     image.ref,
   ]);
   if (started.code !== 0) {
@@ -295,24 +308,14 @@ async function runCommand(
   loaded: LoadedConfig,
   image: LocalImage,
   request: Record<string, unknown>,
+  secrets: string[],
 ): Promise<Outcome> {
   const [entry, ...args] = loaded.config.run?.command ?? [];
   const timeoutSeconds = loaded.config.run?.timeoutSeconds ?? 300;
   const name = `ratel-run-${String(request.runId).slice(-12)}`;
   io.progress(`› ${oneLine(entry)} with the request on stdin\n`);
   const result = await io.docker.exec(
-    [
-      "run",
-      "-i",
-      "--rm",
-      "--name",
-      name,
-      ...secretArgs(io, loaded),
-      "--entrypoint",
-      entry,
-      image.ref,
-      ...args,
-    ],
+    ["run", "-i", "--rm", "--name", name, ...secrets, "--entrypoint", entry, image.ref, ...args],
     { input: JSON.stringify(request), timeoutMs: timeoutSeconds * 1000 },
   );
   const logs = result.stderr;
