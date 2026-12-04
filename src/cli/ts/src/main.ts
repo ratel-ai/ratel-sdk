@@ -3,7 +3,7 @@ import type { Docker } from "./docker.js";
 import { doctor, doctorReport } from "./doctor.js";
 import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
 import { evalCommand } from "./eval/command.js";
-import { guide, guideExit, guideReport } from "./guide.js";
+import { guide, guideExit, guideReport, liftSkill } from "./guide.js";
 import { init, initReport } from "./init.js";
 import { push, pushExit, pushReport } from "./push.js";
 import { failureReport, localExit, remoteExit, runLocal, runRemote, runReport } from "./run.js";
@@ -115,6 +115,7 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
         force: values.force === true,
         printPrompt: values["print-prompt"] === true,
         cwd: io.cwd ?? process.cwd(),
+        ...(values["print-prompt"] === true ? {} : { liftSkill: await liftSkill(io.env) }),
       });
       io.stdout(values.json ? `${JSON.stringify(result)}\n` : initReport(result));
       return EXIT.ok;
