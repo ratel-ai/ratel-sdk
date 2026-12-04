@@ -354,7 +354,9 @@ Each framework package exports `serve(agent, fakes=[...])`, `with_ratel(agent)` 
   returned with the same shape. Each tool applies the mode of the run like `tool()`, takes the
   description that the run request gives it (`tools.<name>.description`), and is in the agent's
   catalog. Plain functions need no adapter: the name is the dict key or `__name__`, the
-  description the docstring, the schema the signature. A framework's tool objects go through a
+  description the docstring, the schema the signature. A `functools.partial` takes its
+  function's name; a callable with no name (an object with `__call__`) raises `TypeError` unless
+  a dict key names it. A framework's tool objects go through a
   `ToolsAdapter` (`read`, `wrap`, `describe`).
 - `send_agent_catalog(agent, tools)`: the agent's catalog. Inside a run, the tools go in
   `declaredTools` of the run response. The definitions go out as `ratel.catalog.definition` log

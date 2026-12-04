@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import shutil
 import subprocess
@@ -149,6 +150,32 @@ def test_wraps_a_tool_once_when_it_is_wrapped_twice(start: Callable[..., str]) -
         return ratel_tools(ratel_tools([refund_order], fakes=FAKES))[0](order_id="42")
 
     assert len(post(start(run), {"refund_order": {"mode": "simulated"}})["toolCalls"]) == 1
+
+
+def test_a_partial_is_named_after_its_function_and_never_runs_live_in_a_simulated_run(
+    start: Callable[..., str],
+) -> None:
+    def run(args: RunArgs) -> Any:
+        partial = functools.partial(refund_order, reason="damaged")
+        return ratel_tools([partial], fakes=FAKES)[0](order_id="42")
+
+    body = post(start(run), {"refund_order": {"mode": "simulated"}})
+    assert body["output"] == {"status": "faked"}
+    assert [call["name"] for call in body["toolCalls"]] == ["refund_order"]
+    assert calls == []
+    assert body["declaredTools"][0]["description"] == "Refunds an order."
+
+
+def test_a_callable_without_a_name_is_refused_and_never_passes_through() -> None:
+    class Refund:
+        def __call__(self, order_id: str) -> str:
+            return order_id
+
+    with pytest.raises(TypeError, match="mapping"):
+        ratel_tools([Refund()])
+    # Under a mapping key it has a name.
+    hooked = ratel_tools({"refund": Refund()})
+    assert hooked["refund"](order_id="42") == "42"
 
 
 def test_the_adapter_is_the_second_argument() -> None:
