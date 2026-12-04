@@ -283,7 +283,7 @@ function detectNode(root: string, pkg: Record<string, unknown>): Project {
     const channel = ["ts", "mts", "js"]
       .map((ext) => join(root, "agent", "channels", `eve.${ext}`))
       .find((f) => existsSync(f));
-    // An optional entry of the adapter (serveEve with options); else the image runs ratel-eve.
+    // An optional entry of the adapter (serve of @ratel-ai/eve, with options); else the image runs ratel-eve.
     const entry = ["ratel.serve.ts", "ratel.serve.mjs", "ratel.serve.js"].find((f) =>
       existsSync(join(root, f)),
     );
@@ -628,90 +628,66 @@ const FAKES_NOTE =
 function nodeEntry(project: Project): string {
   if (project.framework === "mastra") {
     return `${ENTRY_HEAD}
-import { Agent } from "@mastra/core/agent";
-import { serve } from "@ratel-ai/sdk/serve";
-import { sandboxTools } from "@ratel-ai/mastra/serve";
+import { fake, serve } from "@ratel-ai/mastra";
 
-// TODO: import your model, instructions and tools (a record of createTool tools).
-// import { instructions, model, tools } from "./src/agent.ts";
+// TODO: import your Mastra Agent and the tools to fake.
+// import { agent, refundOrder } from "./src/agent.ts";
 
 ${FAKES_NOTE}
-const agent = new Agent({
-  id: "${project.name}",
-  name: "${project.name}",
-  instructions,
-  model,
-  tools: sandboxTools(tools, { fakes: {} }),
-});
-
-serve(async ({ input }) => {
-  const message = typeof input === "string" ? input : (input as { message: string }).message;
-  const result = await agent.generate(message);
-  return { reply: result.text };
+serve(agent, {
+  fakes: [
+    // fake(refundOrder, ({ order_id }) => ({ order_id, status: "refunded" })),
+  ],
 });
 `;
   }
   if (project.framework === "openai-agents") {
     return `${ENTRY_HEAD}
-import { Agent, run } from "@openai/agents";
-import { recordUsage, serve } from "@ratel-ai/sdk/serve";
-import { sandboxTools } from "@ratel-ai/openai-agents/serve";
+import { fake, serve } from "@ratel-ai/openai-agents";
 
-// TODO: import your instructions and tools (function tools).
-// import { instructions, tools } from "./src/agent.ts";
+// TODO: import your Agent and the tools to fake.
+// import { agent, refundOrder } from "./src/agent.ts";
 
 ${FAKES_NOTE}
-const agent = new Agent({ name: "${project.name}", instructions, tools: sandboxTools(tools, { fakes: {} }) });
-
-serve(async ({ input }) => {
-  const message = typeof input === "string" ? input : (input as { message: string }).message;
-  const result = await run(agent, message);
-  const usage = result.state.usage;
-  recordUsage({ inputTokens: usage.inputTokens, outputTokens: usage.outputTokens });
-  return { reply: result.finalOutput };
+serve(agent, {
+  fakes: [
+    // fake(refundOrder, ({ order_id }) => ({ order_id, status: "refunded" })),
+  ],
 });
 `;
   }
   if (project.framework === "langgraph") {
     return `${ENTRY_HEAD}
 import { createReactAgent } from "@langchain/langgraph/prebuilt";
-import { serve } from "@ratel-ai/sdk/serve";
-import { sandboxTools } from "@ratel-ai/langgraph/serve";
+import { fake, serve, withRatel } from "@ratel-ai/langgraph";
 
 // TODO: import your chat model and your tools (LangChain tools), or build your own graph with
-// sandboxTools(tools) in its ToolNode.
-// import { llm, tools } from "./src/agent.ts";
+// the tools of withRatel in its ToolNode and bindTools.
+// import { llm, lookupOrder, refundOrder } from "./src/agent.ts";
 
 ${FAKES_NOTE}
-const agent = createReactAgent({ llm, tools: sandboxTools(tools, { fakes: {} }) });
+const tools = withRatel([lookupOrder, refundOrder], { agent: "${project.name}" });
 
-serve(async ({ input }) => {
-  const message = typeof input === "string" ? input : (input as { message: string }).message;
-  const { messages } = await agent.invoke({ messages: [{ role: "user", content: message }] });
-  return { reply: messages.at(-1)?.content };
+serve(createReactAgent({ llm, tools }), {
+  fakes: [
+    // fake(refundOrder, ({ order_id }) => ({ order_id, status: "refunded" })),
+  ],
 });
 `;
   }
   if (project.framework === "ai-sdk") {
-    return `// The entry of the agent on Ratel, written by ratel init. It answers each Ratel run.
-import { recordUsage, serve } from "@ratel-ai/sdk/serve";
-import { sandboxTools } from "@ratel-ai/vercel-ai-sdk/serve";
-import { generateText, stepCountIs } from "ai";
+    return `${ENTRY_HEAD}
+import { fake, serve } from "@ratel-ai/vercel-ai-sdk";
 
-// TODO: import your model and your tools.
-// import { model, tools } from "./src/agent.ts";
+// TODO: import your ToolLoopAgent and the tools to fake. An agent that calls generateText
+// itself is served as a function: serve(({ messages }) => generateText({ ... }), { fakes }).
+// import { agent, refundOrder } from "./src/agent.ts";
 
-serve(async ({ input, params }) => {
-  const message = typeof input === "string" ? input : (input as { message: string }).message;
-  const result = await generateText({
-    model, // params.model, when ratel.yaml declares it
-    // Each run sets the mode of each tool: simulated answers from its fake.
-    tools: sandboxTools(tools, { fakes: {} }),
-    prompt: message,
-    stopWhen: stepCountIs(10),
-  });
-  recordUsage({ inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens });
-  return { reply: result.text };
+${FAKES_NOTE}
+serve(agent, {
+  fakes: [
+    // fake(refundOrder, ({ order_id }) => ({ order_id, status: "refunded" })),
+  ],
 });
 `;
   }

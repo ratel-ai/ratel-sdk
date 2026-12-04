@@ -113,7 +113,7 @@ run it on Ratel:
 | --------------------------------------------- | ------------------------------------------------------------------------ |
 | eve                                           | `ratel.yaml`, a Dockerfile that runs `ratel-eve`, `ratel.fakes.json`, the eve channel if there is none |
 | Node.js with `serve()` of `@ratel-ai/sdk/serve` | `ratel.yaml`, a Dockerfile that runs the entry (or its `--outfile` bundle) |
-| Vercel AI SDK, Mastra, OpenAI Agents, LangGraph | `ratel.yaml`, a Dockerfile, and `ratel.serve.ts` to fill in, with the `sandboxTools` of the framework's adapter |
+| Vercel AI SDK, Mastra, OpenAI Agents, LangGraph | `ratel.yaml`, a Dockerfile, and `ratel.serve.ts` to fill in: `serve(agent, { fakes })` of the framework's adapter |
 | Python, pydantic-ai                           | a command-mode `ratel.yaml`, a Dockerfile, and `agent.py` if there is none |
 
 It finds the tools (the files of eve's `agent/tools`, and `tool("name", ...)` calls), and they start
