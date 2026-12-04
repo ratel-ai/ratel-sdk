@@ -33,8 +33,13 @@ CMD ["./node_modules/.bin/ratel-eve"]
 `ratel-eve` starts `eve start` on a private port and answers the Ratel run contract
 (`protocol/sandbox/v1`) on `$PORT`. If eve stops, the container stops too. Each run is one eve session:
 
-- The input is a string or `{ "message": "..." }`. The output is `{ reply }`, plus `data` when the
-  turn has structured output.
+- The input is a string, `{ "message": "..." }` or `{ "messages": [...] }` with one user message
+  (a session starts from one message, so a history fails with `invalid_input`). The output is
+  `{ reply }`, plus `data` when the turn has structured output.
+- The agent's tools, from eve's info (`GET /eve/v1/info`), go in the run response's
+  `declaredTools`.
+- eve cannot change a tool's description: a run that sets one other than the tool's own fails
+  with `override_unsupported` before the session starts.
 - Each tool call goes in the run response with the mode that answered it. The model usage goes
   there too.
 - The traceparent of the run reaches eve, so its spans continue the trace of the run.
@@ -50,7 +55,8 @@ Each run sets the mode of each tool. The adapter turns the modes into
 | `recorded`  | the fixtures of the run with the same arguments. Other arguments fail with `no_fixture` |
 | `live`      | the tool                                                                          |
 
-A tool that ratel.yaml does not list runs live. Stubs address the tools of the root agent. A
+A tool of the agent that ratel.yaml does not list is `simulated`, so it never runs live unasked.
+Stubs address the tools of the root agent. A
 subagent's tools run as the subagent decides, so simulate the tool that calls the subagent.
 
 `ratel.fakes.json` maps a tool name to the JSON that the tool returns. `null` is no fake yet (the
