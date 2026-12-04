@@ -86,7 +86,7 @@ It serves `POST /ratel/run` (see `serve` of `@ratel-ai/sdk/serve`). For each run
 3. Adds `ratelHooks()` to `options.hooks`. Your own hooks stay, after Ratel's.
 4. Calls `query()` and answers with the result: its text, or its `structured_output` when
    `options.outputFormat` is set. The usage and the cost go in the run response. A result with an
-   error (`error_max_turns`...) fails the run.
+   error (`error_max_turns`..., or `is_error` as an API error gives) fails the run.
 
 `serveOptions`:
 
@@ -109,6 +109,9 @@ Each tool of an in-process server answers in the mode of the run:
 
 A run that sets a description for a tool (`tools.<name>.description`) gives the model that
 description for that run. Each run response lists the tools in `declaredTools`.
+
+A run names a tool by its bare name (`refund_order`), so two in-process servers with a tool of
+the same name are refused: `serve` and `withRatel` throw. Give each tool its own name.
 
 The name of a tool is the name it was made with (`refund_order`): use it in `ratel.yaml`, the run
 request and the fixtures. The model sees it as `mcp__shop__refund_order`.
