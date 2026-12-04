@@ -204,6 +204,15 @@ def test_the_catalog_goes_out_at_the_first_call_once_with_the_agents_name(
     assert event["attributes"]["gen_ai.agent.name"] == "support"
 
 
+def test_send_now_sends_the_catalog_outside_a_run_with_no_call(clean: _Logger) -> None:
+    ratel_tools([refund_order], agent="support")
+    assert clean.events == []
+    ratel_tools([refund_order], agent="support", send_now=True)
+    assert [e["attributes"]["gen_ai.agent.name"] for e in clean.events] == ["support"]
+    ratel_tools([refund_order], agent="support", send_now=True)
+    assert len(clean.events) == 1
+
+
 def test_the_catalog_goes_out_again_when_it_changes(clean: _Logger) -> None:
     assert send_agent_catalog("support", [{"name": "a", "description": "A."}])
     assert not send_agent_catalog("support", [{"name": "a", "description": "A."}])

@@ -2,9 +2,10 @@ import { context, propagation, trace } from "@opentelemetry/api";
 import { logs } from "@opentelemetry/api-logs";
 import type { RunRequest } from "../serve/contract.js";
 import type { ToolFake } from "../serve/fakes.js";
-import { useRunFakes } from "../serve/scope.js";
+import { activeRun, useRunFakes } from "../serve/scope.js";
 import { type RunFn, type ServeHandle, type ServeOptions, serve } from "../serve/serve.js";
 import { ToolCallError } from "../serve/tool.js";
+import { sendToolCatalogs } from "./catalog.js";
 
 /** One message of the standard input of an agent. */
 export interface AgentMessage {
@@ -54,7 +55,11 @@ export function agentRun(
       ? propagation.extract(context.active(), { traceparent })
       : context.active();
     try {
-      return await context.with(parent, () => run(call));
+      // The tools wrapped before the run are the agent's too: the run response lists them.
+      sendToolCatalogs();
+      const output = await context.with(parent, () => run(call));
+      refuseUnshownDescriptions();
+      return output;
     } finally {
       await flushTelemetry();
     }
@@ -68,6 +73,25 @@ export function serveAgent(
 ): Promise<ServeHandle> {
   const { fakes, ...serveOptions } = options;
   return serve(agentRun(run, { fakes }), serveOptions);
+}
+
+// A description the run sets for one of the agent's tools that the model did not see (the tool
+// was wrapped before the run, and no wrapper of this run set it) fails the run: a Fix arm would
+// measure the baseline.
+function refuseUnshownDescriptions(): void {
+  const run = activeRun();
+  if (!run) return;
+  for (const [name, setting] of Object.entries(run.tools)) {
+    const wanted = setting.description;
+    if (typeof wanted !== "string" || !run.declared.has(name)) continue;
+    const shown = run.shown.get(name) ?? run.declared.get(name)?.description;
+    if (shown !== wanted) {
+      throw new ToolCallError(
+        "override_unsupported",
+        `The run sets a description for the tool ${name}, and the model did not see it: the tool was wrapped before the run. Wrap the tools inside the run, or use an adapter whose serve() wraps them.`,
+      );
+    }
+  }
 }
 
 const ROLES = new Set(["system", "user", "assistant", "tool"]);
