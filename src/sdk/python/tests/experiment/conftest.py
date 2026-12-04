@@ -8,12 +8,18 @@ from typing import Any
 
 import pytest
 from opentelemetry import trace
-from opentelemetry._logs import _internal as _logs_internal
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+# The global logger provider lives in opentelemetry.logs._internal since OpenTelemetry 1.46,
+# and in opentelemetry._logs._internal before.
+try:
+    from opentelemetry.logs import _internal as _logs_internal
+except ImportError:
+    from opentelemetry._logs import _internal as _logs_internal
 
 # OpenTelemetry sets its global providers only once per process, and other test
 # modules set their own. Each test here swaps in these providers for its duration

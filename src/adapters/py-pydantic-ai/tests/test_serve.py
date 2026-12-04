@@ -5,16 +5,26 @@ The agent has one tool of each kind: `tools=`, `@agent.tool` and an MCP server's
 
 from __future__ import annotations
 
+import asyncio
+import datetime
 import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from ratel_ai import telemetry
 
 import ratel_ai_pydantic_ai
@@ -163,6 +173,42 @@ def test_live_runs_the_real_tool(start: Callable[..., str], kind: str) -> None:
     assert body["toolCalls"][0]["mode"] == "live"
 
 
+class Order(BaseModel):
+    id: str
+    placed: datetime.date
+
+
+def refund(order: Order) -> str:
+    """Refund an order."""
+    return "refunded for real"
+
+
+def test_recorded_matches_a_tool_with_structured_arguments(start: Callable[..., str]) -> None:
+    args = {"order": {"id": "A1", "placed": "2024-01-02"}}
+    agent = Agent(scripted("refund", args), name="support", tools=[refund])
+    fixtures = [{"tool": "refund", "args": args, "result": "recorded"}]
+    base = start(run_function_of(agent))
+    status, body = post(base, {"refund": {"mode": "recorded"}}, input="Help", fixtures=fixtures)
+    assert status == 200, body
+    assert output(body) == "recorded"
+    assert body["toolCalls"][0]["args"] == args
+
+
+def test_a_model_client_bound_to_its_loop_works_in_every_run(start: Callable[..., str]) -> None:
+    # An HTTP client (AsyncOpenAI's) keeps the loop of the first run that used it.
+    bound: list[asyncio.AbstractEventLoop] = []
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        loop = asyncio.get_running_loop()
+        bound.append(bound[0] if bound else loop)
+        if bound[0] is not loop:
+            raise RuntimeError("Event loop is closed")
+        return ModelResponse(parts=[TextPart("done")])
+
+    base = start(run_function_of(Agent(FunctionModel(respond), name="support")))
+    assert [post(base, {}, input="Help")[0] for _ in range(3)] == [200, 200, 200]
+
+
 def test_the_run_lists_every_tool_of_the_agent(start: Callable[..., str]) -> None:
     status, body = post(served(start, None), {}, input="Hi")
     assert status == 200, body
@@ -234,6 +280,14 @@ async def test_with_ratel_sends_the_catalog_at_the_first_run(logger: _Logger) ->
     assert {event["attributes"]["gen_ai.agent.name"] for event in logger.events} == {"support"}
     await agent.run("Again", deps="acme")
     assert len(logger.events) == sent
+
+
+async def test_with_ratel_sends_the_catalog_when_the_model_calls_no_tool(logger: _Logger) -> None:
+    agent = with_ratel(make_agent(scripted(None)))
+    await agent.run("Hi", deps="acme")
+    sent = {event["attributes"]["ratel.catalog.id"] for event in logger.events}
+    assert sent == {"lookup_order", "refund_order", "create_issue"}
+    assert {event["attributes"]["gen_ai.agent.name"] for event in logger.events} == {"support"}
 
 
 async def test_with_ratel_outside_a_run_runs_the_real_tools() -> None:
