@@ -20,7 +20,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
-import pydantic
 import pytest
 
 from ratel_ai.serve import (
@@ -413,21 +412,28 @@ def test_recorded_matches_a_float_with_a_whole_value_to_an_integer(
     assert body["output"] == {"charged": True}
 
 
-class _OrderModel(pydantic.BaseModel):
-    id: str
-    placed: datetime.date
-
-
 @dataclasses.dataclass
 class _OrderData:
     id: str
     placed: datetime.date
 
 
-@pytest.mark.parametrize("kind", [_OrderModel, _OrderData])
-def test_recorded_matches_structured_args_as_json(start: Callable[..., str], kind: Any) -> None:
+def _order_model() -> Any:
+    # pydantic is not a dependency of ratel-ai: the Python 3.9 floor job runs without it.
+    pydantic = pytest.importorskip("pydantic")
+
+    class _OrderModel(pydantic.BaseModel):  # type: ignore[misc,name-defined]
+        id: str
+        placed: datetime.date
+
+    return _OrderModel
+
+
+@pytest.mark.parametrize("kind", ["model", "dataclass"])
+def test_recorded_matches_structured_args_as_json(start: Callable[..., str], kind: str) -> None:
     # A typed tool gets a model or a dataclass; the fixture holds the model's JSON arguments.
-    base = start(charge_run(order=kind(id="A1", placed=datetime.date(2024, 1, 2))))
+    order = _order_model() if kind == "model" else _OrderData
+    base = start(charge_run(order=order(id="A1", placed=datetime.date(2024, 1, 2))))
     args = {"order": {"id": "A1", "placed": "2024-01-02"}}
     fixture = {"tool": "charge", "args": args, "result": {"charged": True}}
     body = post(base, request(tools={"charge": {"mode": "recorded"}}, fixtures=[fixture]))[1]
