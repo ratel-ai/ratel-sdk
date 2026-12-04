@@ -343,7 +343,7 @@ def _runner(
         user, system = _user_and_system(call.messages)
         # The servers are built inside the run: the run's descriptions apply, and the run
         # response lists the tools.
-        run_options = _with_system(_with_tools(base, agent), system)
+        run_options = _with_trace(_with_system(_with_tools(base, agent), system), call)
         result: ResultMessage | None = None
         async for message in _sdk.query(prompt=_prompt_of(user), options=run_options):
             if isinstance(message, ResultMessage):
@@ -351,6 +351,13 @@ def _runner(
         return _output_of(result, base.output_format is not None)
 
     return run
+
+
+def _with_trace(options: ClaudeAgentOptions, call: AgentCall) -> ClaudeAgentOptions:
+    """The run's trace for the `claude` process: its spans continue the run's trace."""
+    if not call.traceparent:
+        return options
+    return dataclasses.replace(options, env={**options.env, "TRACEPARENT": call.traceparent})
 
 
 def _original(options: ClaudeAgentOptions) -> ClaudeAgentOptions:

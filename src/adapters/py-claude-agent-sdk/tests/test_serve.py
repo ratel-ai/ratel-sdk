@@ -7,8 +7,10 @@ hooks for the other tools, as Claude Code does. No API key is needed.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import claude_agent_sdk
@@ -274,6 +276,27 @@ def test_an_external_mcp_tool_with_an_in_process_tools_name_is_denied(model: Mod
     assert results(body) == [{"denied": "mcp__github__refund_order"}]
     assert [call["name"] for call in body["toolCalls"]] == ["mcp__github__refund_order"]
     assert body["toolCalls"][0]["error"]["code"] == "not_live"
+
+
+TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+
+def test_the_claude_process_continues_the_runs_trace(model: Model) -> None:
+    handle = served(agent_options(env={"SHOP": "acme"}))
+    post(handle, {}, input="Hi.", traceparent=TRACEPARENT)
+    assert model.options[0].env == {"SHOP": "acme", "TRACEPARENT": TRACEPARENT}
+    # The options the agent was given stay as they were; a run with no trace sets none.
+    post(handle, {}, input="Hi.")
+    assert model.options[1].env == {"SHOP": "acme"}
+
+
+def test_the_claude_agent_sdk_floor_has_every_field_the_adapter_reads() -> None:
+    # output_format, ResultMessage.errors (0.1.51) and TRACEPARENT in options.env (0.1.60).
+    text = (Path(__file__).parents[1] / "pyproject.toml").read_text()
+    floor = re.search(r'"claude-agent-sdk>=([0-9.]+)', text)
+    assert floor is not None
+    version = tuple(int(part) for part in floor.group(1).split("."))
+    assert version >= (0, 1, 60), floor
 
 
 def test_keeps_external_servers_and_the_agent_hooks(model: Model) -> None:
