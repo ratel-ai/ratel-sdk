@@ -120,7 +120,12 @@ It finds the tools (the files of eve's `agent/tools`, and `tool("name", ...)` ca
 `simulated`. It finds the names of the secrets in `.env.example`, in `process.env` and `os.environ`
 reads, and from the model SDKs in the dependencies. It never reads a value. It keeps each file that
 exists (a symlink counts) unless you pass `--force`, and it prints what to do next, ending with
-`ratel doctor`. The adapters are listed in [`src/adapters`](../../adapters/README.md).
+`ratel doctor`, `ratel push` and `ratel guide evals`. The adapters are listed in [`src/adapters`](../../adapters/README.md).
+
+With `RATEL_API_KEY` set, it also writes `.claude/skills/ratel-lift/SKILL.md` in the folder where
+it runs: the lift skill of the Ratel of `RATEL_BASE_URL`, the recipe a coding agent follows to
+lift the agent out of its app. Without a key, or from a Ratel that has no lift skill, it writes
+the other files and says why in the next steps.
 
 ### `--ci`: the GitHub workflow
 
@@ -185,6 +190,19 @@ the image that a push sends. It prints the reply. The check fails when:
 In the reply, an error or the logs (`--json`), the value of a declared secret shows as its name,
 e.g. `[ANTHROPIC_API_KEY]`. It exits 0 when nothing fails (warnings allowed), 1 on a failure, 2
 on a wrong `ratel.yaml` and 4 without Docker.
+
+## `ratel guide evals`
+
+```
+ratel guide evals [--json]
+```
+
+It prints the steps that set up evals for an agent (a dataset from its traces, scorers, a run, a
+baseline), as the Ratel of `RATEL_BASE_URL` serves them at `GET /api/v1/evals/setup-guide`: the
+same text as its MCP tool `evals_setup_guide`. It needs `RATEL_API_KEY`, a project key with the
+`evals:read` scope. A Ratel without the guide (an older version, or evals off for the project)
+answers 404: the command says so, prints a link to these docs and exits 3. `ratel init` points at
+it in its last step.
 
 ## `ratel run --local`
 
@@ -306,7 +324,7 @@ exit code of one run.
 
 ## Try it with the test server
 
-`scripts/test-server.mjs` is a local server of the push, runs and evals API (not Ratel, not
+`scripts/test-server.mjs` is a local server of the push, runs and evals API and of the evals setup guide (not Ratel, not
 published). It checks each body against the protocol schemas and does real work on this machine:
 `docker load` of the uploaded tarball, the smoke check, the runs and the eval trials, each with
 `ratel run --local`. It has one eval, `cases`: the cases of the `cases.json` that it gets.

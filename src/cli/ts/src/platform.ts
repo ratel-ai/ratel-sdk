@@ -52,6 +52,8 @@ export interface PlatformClient {
   getVersion(versionId: string): Promise<Version>;
   startRun(body: unknown): Promise<SandboxRun>;
   getRun(runId: string): Promise<SandboxRun>;
+  /** The text at `path` of the API (a guide in Markdown), or `null` when Ratel has no such page. */
+  text(path: string): Promise<string | null>;
 }
 
 /**
@@ -86,6 +88,40 @@ export function platformClient(env: Env): PlatformClient {
     getVersion: (versionId) => transport.json("GET", `/sandboxes/versions/${id(versionId)}`),
     startRun: (body) => transport.json("POST", "/sandbox-runs", { body }),
     getRun: (runId) => transport.json("GET", `/sandbox-runs/${id(runId)}`),
+    async text(path) {
+      let response: Response;
+      let body: string;
+      try {
+        response = await config.fetch(`${config.baseUrl.replace(/\/+$/, "")}${path}`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${apiKey}`, accept: "text/markdown, text/plain" },
+          redirect: "error",
+          signal: AbortSignal.timeout(30_000),
+        });
+        body = await response.text();
+      } catch (error) {
+        throw new CliError(
+          `GET ${path} got no answer: ${(error as Error).message}`,
+          EXIT.unavailable,
+          "network_error",
+        );
+      }
+      if (response.status === 404) return null;
+      if (!response.ok) {
+        let json: unknown = null;
+        try {
+          json = JSON.parse(body);
+        } catch {
+          // Not JSON: the status says enough.
+        }
+        throw new PlatformError(`GET ${path} answered ${response.status}`, {
+          status: response.status,
+          code: response.status >= 500 ? "server_error" : "invalid",
+          body: json,
+        });
+      }
+      return body;
+    },
     async upload(target, file) {
       const toRatel =
         target.authorize === true && new URL(target.url).origin === new URL(config.baseUrl).origin;
