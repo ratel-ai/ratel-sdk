@@ -92,7 +92,13 @@ export interface EveClient {
   /** The agent's inspection (`GET /eve/v1/info`): the adapter reads its static tools. */
   info(): Promise<{
     tools?: {
-      static?: readonly { name: string; description?: string; inputSchema?: unknown }[];
+      static?: readonly {
+        name: string;
+        description?: string;
+        inputSchema?: unknown;
+        /** `false` for a tool with no `execute` (a provider tool like `web_search`): eve cannot stub it. */
+        hasExecute?: boolean;
+      }[];
     };
   }>;
   sessions: {
@@ -120,7 +126,8 @@ export interface EveClient {
  *
  * - The tool modes of the run become eve tool stubs. `simulated` answers from `fakes`,
  *   `recorded` from the fixtures of the run, and `live` runs the tool. A stubbed tool never runs.
- *   A tool of the agent that the run does not list is `simulated`.
+ *   A tool of the agent that the run does not list is `simulated`, unless eve cannot stub it
+ *   (a tool with no `execute`, such as `web_search`).
  * - The agent's tools (from eve's info) go in the run response's `declaredTools`.
  * - eve cannot change a tool's description: a run that sets one other than the tool's own fails
  *   with `override_unsupported`, before the session starts.
@@ -147,18 +154,18 @@ export async function serve(options: ServeEveOptions = {}): Promise<ServeHandle>
     }
   }
   const eve = client;
-  let agentTools: Promise<DeclaredToolDefinition[]> | undefined;
+  let agentTools: Promise<AgentTools> | undefined;
   const handle = await serveRuns(
     async (run) => {
       agentTools ??= toolsOf(eve).catch((error) => {
         agentTools = undefined;
         throw error;
       });
-      const declared = await agentTools;
+      const { declared, unstubbable } = await agentTools;
       declareRunTools(declared);
       refuseDescriptions(run.tools, declared);
       const message = (options.message ?? messageOf)(run.input, run);
-      const tools = withUnlistedSimulated(run.tools, declared);
+      const tools = withUnlistedSimulated(run.tools, declared, unstubbable);
       const turn = await runTurn(eve, message, stubsFor({ ...run, tools }, fakes), tools);
       return (options.output ?? defaultOutput)(turn);
     },
@@ -173,8 +180,14 @@ export async function serve(options: ServeEveOptions = {}): Promise<ServeHandle>
   };
 }
 
+interface AgentTools {
+  declared: DeclaredToolDefinition[];
+  /** The tools with no `execute`: eve refuses a stub for them. */
+  unstubbable: Set<string>;
+}
+
 // The static tools of the agent, as eve's info lists them.
-async function toolsOf(eve: EveClient): Promise<DeclaredToolDefinition[]> {
+async function toolsOf(eve: EveClient): Promise<AgentTools> {
   let info: Awaited<ReturnType<EveClient["info"]>>;
   try {
     info = await eve.info();
@@ -184,11 +197,15 @@ async function toolsOf(eve: EveClient): Promise<DeclaredToolDefinition[]> {
       `ratel: eve's info (GET /eve/v1/info) did not answer, so the run cannot know the agent's tools: ${String(error)}`,
     );
   }
-  return (info.tools?.static ?? []).map((tool) => ({
-    name: tool.name,
-    description: tool.description ?? "",
-    ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
-  }));
+  const listed = info.tools?.static ?? [];
+  return {
+    declared: listed.map((tool) => ({
+      name: tool.name,
+      description: tool.description ?? "",
+      ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
+    })),
+    unstubbable: new Set(listed.filter((tool) => tool.hasExecute === false).map((t) => t.name)),
+  };
 }
 
 // eve cannot change a tool's description: a run that sets one fails before the session starts.
@@ -205,12 +222,17 @@ function refuseDescriptions(tools: RunArgs["tools"], declared: DeclaredToolDefin
 }
 
 // A tool of the agent that the run does not list is simulated: it never runs live unasked.
+// A tool with no `execute` (a provider tool like `web_search`) runs at the model provider, and
+// eve cannot stub it, so it is left as it is.
 function withUnlistedSimulated(
   tools: RunArgs["tools"],
   declared: DeclaredToolDefinition[],
+  unstubbable: Set<string>,
 ): RunArgs["tools"] {
   const all: RunArgs["tools"] = { ...tools };
-  for (const tool of declared) all[tool.name] ??= { mode: "simulated" };
+  for (const tool of declared) {
+    if (!unstubbable.has(tool.name)) all[tool.name] ??= { mode: "simulated" };
+  }
   return all;
 }
 

@@ -9,7 +9,12 @@ import { generateText, type LanguageModel, stepCountIs, streamText, ToolLoopAgen
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { fake, serve, withRatel } from "./index.js";
-import { aiSdkMajor, MockLanguageModelV2, usage } from "./test-support/mock-model.js";
+import {
+  aiSdkMajor,
+  aiSdkStreamsTools,
+  MockLanguageModelV2,
+  usage,
+} from "./test-support/mock-model.js";
 
 vi.mock("@ratel-ai/sdk", () => {
   throw new Error("serve loaded the native engine");
@@ -485,23 +490,26 @@ describe("a tool whose execute streams (async *execute)", () => {
     expect(values).toEqual([{ step: 1 }, { step: 2 }]);
   });
 
-  it("in mode live, the model gets the last value and the run records it", async () => {
-    const model = callingModel("progress");
-    const tools = withRatel(progressTools(), { agent: "live-stream" });
-    const handle = await served(async ({ messages }) =>
-      generateText({
-        model: model as unknown as LanguageModel,
-        tools,
-        messages,
-        stopWhen: stepCountIs(5),
-      }),
-    );
-    const { status, body } = await run(handle, { tools: { progress: { mode: "live" } } });
-    expect(status).toBe(200);
-    expect(body.toolCalls).toEqual([
-      { name: "progress", args: {}, mode: "live", result: { step: 2 } },
-    ]);
-  });
+  it.skipIf(!aiSdkStreamsTools)(
+    "in mode live, the model gets the last value and the run records it",
+    async () => {
+      const model = callingModel("progress");
+      const tools = withRatel(progressTools(), { agent: "live-stream" });
+      const handle = await served(async ({ messages }) =>
+        generateText({
+          model: model as unknown as LanguageModel,
+          tools,
+          messages,
+          stopWhen: stepCountIs(5),
+        }),
+      );
+      const { status, body } = await run(handle, { tools: { progress: { mode: "live" } } });
+      expect(status).toBe(200);
+      expect(body.toolCalls).toEqual([
+        { name: "progress", args: {}, mode: "live", result: { step: 2 } },
+      ]);
+    },
+  );
 });
 
 describe.skipIf(aiSdkMajor < 6)("withRatel sends the catalog when the agent is called", () => {
