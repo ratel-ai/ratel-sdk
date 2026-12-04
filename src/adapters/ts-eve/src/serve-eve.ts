@@ -10,11 +10,12 @@ import {
   recordToolCall,
   recordUsage,
   type ServeHandle,
-  serve,
+  serve as serveRuns,
   type ToolMode,
 } from "@ratel-ai/sdk/serve";
+import { fake as coreFake, isToolFake, type ToolFake } from "@ratel-ai/sdk/tools";
 import { TOKEN_ENV } from "./auth.js";
-import { type EveStub, type Fakes, NO_FAKE, NO_FIXTURE, stubsFor } from "./stubs.js";
+import { type EveStub, type Fakes, type Json, NO_FAKE, NO_FIXTURE, stubsFor } from "./stubs.js";
 
 /** One tool call of an eve turn, with the mode that answered it. */
 export interface EveToolCall {
@@ -35,10 +36,30 @@ export interface EveTurn {
   calls: EveToolCall[];
 }
 
-/** Options of {@link serveEve}. */
+/**
+ * The fake of an eve tool for mode `simulated`, for the `fakes` of {@link serve}: the tool's name
+ * (its file name in `agent/tools/`) and the JSON it answers. eve answers it through a tool stub,
+ * in its own process, so the answer is a value, never a function.
+ */
+export function fake(tool: string, answer: Json): ToolFake {
+  if (typeof tool !== "string" || tool === "") {
+    throw new TypeError("ratel: fake() of @ratel-ai/eve takes the tool's name");
+  }
+  if (typeof answer === "function") {
+    throw new TypeError(
+      `ratel: the fake of the eve tool ${tool} must be JSON: eve answers it through a tool stub.`,
+    );
+  }
+  return coreFake(tool, answer);
+}
+
+/** Options of {@link serve}. */
 export interface ServeEveOptions {
-  /** The fake answer of each tool in mode `simulated`. The bin reads `ratel.fakes.json`. */
-  fakes?: Fakes;
+  /**
+   * The fakes of the tools in mode `simulated`: `fake(name, json)` for each, or an object from
+   * tool name to its JSON answer (what `ratel.fakes.json` holds; the bin reads it).
+   */
+  fakes?: readonly ToolFake[] | Fakes;
   /** The first message of the session, from the input of the run. Default: the input if it is a
    * string, else its `message`. */
   message?: (input: unknown, run: RunArgs) => string;
@@ -95,8 +116,8 @@ export interface EveClient {
  *
  * The eve channel must admit the adapter: add `ratelSandbox()` to its `auth`.
  */
-export async function serveEve(options: ServeEveOptions = {}): Promise<ServeHandle> {
-  const fakes = options.fakes ?? {};
+export async function serve(options: ServeEveOptions = {}): Promise<ServeHandle> {
+  const fakes = fakesOf(options.fakes);
   let child: ChildProcess | undefined;
   let client = options.client;
   if (!client) {
@@ -113,7 +134,7 @@ export async function serveEve(options: ServeEveOptions = {}): Promise<ServeHand
     }
   }
   const eve = client;
-  const handle = await serve(
+  const handle = await serveRuns(
     async (run) => {
       const message = (options.message ?? messageOf)(run.input, run);
       const turn = await runTurn(eve, message, stubsFor(run, fakes), run.tools);
@@ -128,6 +149,24 @@ export async function serveEve(options: ServeEveOptions = {}): Promise<ServeHand
       await handle.close();
     },
   };
+}
+
+// The fakes as eve stubs take them: tool name to JSON answer.
+function fakesOf(fakes: ServeEveOptions["fakes"]): Fakes {
+  if (!Array.isArray(fakes)) return (fakes as Fakes | undefined) ?? {};
+  const byName: Record<string, Json> = {};
+  for (const entry of fakes as readonly ToolFake[]) {
+    if (!isToolFake(entry) || typeof entry.tool !== "string") {
+      throw new TypeError("ratel: each fake of an eve tool comes from fake(name, json)");
+    }
+    if (typeof entry.fake === "function") {
+      throw new TypeError(
+        `ratel: the fake of the eve tool ${entry.tool} must be JSON: eve answers it through a tool stub.`,
+      );
+    }
+    byName[entry.tool] = entry.fake as Json;
+  }
+  return byName;
 }
 
 /** @internal One run: a new eve session with the stubs of the run, read back to its first event. */

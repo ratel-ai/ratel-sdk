@@ -12,7 +12,8 @@ import type {
   RecallRef,
   SearchCapabilitiesResult,
 } from "@ratel-ai/sdk";
-import { GET_SKILL_CONTENT_ID, INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk";
+// The native-free subpath: importing the adapter never loads the native engine.
+import { GET_SKILL_CONTENT_ID, INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk/tools";
 import { z } from "zod";
 import { MastraTurns, type TurnCapableBase } from "./turns.js";
 
@@ -284,7 +285,7 @@ function capabilitySchema(id: string): z.ZodTypeAny {
 // Standard JSON Schema spec. `createTool` normalizes zod/JSON into this shape, so
 // there is one extraction path for every schema flavour. A tool with no input
 // schema leaves it `undefined`; the catalog wants an object schema, so default.
-function toJsonSchema(schema: unknown): JSONSchema7 {
+export function toJsonSchema(schema: unknown): JSONSchema7 {
   const input = (schema as StandardJsonSchema | null | undefined)?.["~standard"]?.jsonSchema?.input;
   if (!input) return { type: "object" };
   // Drop the `$schema` dialect marker — the catalog wants a bare JSONSchema7.

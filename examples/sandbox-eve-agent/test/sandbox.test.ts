@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { readFakes, serveEve } from "@ratel-ai/eve";
+import { readFakes, serve } from "@ratel-ai/eve";
 import type { ServeHandle } from "@ratel-ai/sdk/serve";
 
 const app = resolve(import.meta.dirname, "..");
@@ -15,7 +15,7 @@ before(async () => {
   if (!existsSync(resolve(app, ".output"))) {
     execFileSync(resolve(app, "node_modules/.bin/eve"), ["build"], { cwd: app, stdio: "ignore" });
   }
-  handle = await serveEve({ cwd: app, fakes: readFakes(app), port: 0, host: "127.0.0.1" });
+  handle = await serve({ cwd: app, fakes: readFakes(app), port: 0, host: "127.0.0.1" });
 });
 after(() => handle?.close());
 

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 
-/** The environment variable that carries the token of the adapter, set by {@link serveEve}. */
+/** The environment variable that carries the token of the adapter, set by {@link serve}. */
 export const TOKEN_ENV = "RATEL_EVE_TOKEN";
 
 /** What {@link ratelSandbox} admits: an eve `EveAuthResult` that may stub tools. */
@@ -20,7 +20,7 @@ export interface RatelSandboxCaller {
  * export default eveChannel({ auth: [ratelSandbox(), vercelOidc(), localDev()] });
  * ```
  *
- * It admits only the Ratel adapter of the same container ({@link serveEve} starts eve with a
+ * It admits only the Ratel adapter of the same container ({@link serve} starts eve with a
  * random token), and lets it stub tools, so the `simulated` and `recorded` modes of a run never
  * run a tool live. Without the token (`eve dev`, a Vercel deployment) it admits nobody, and the
  * next authenticators decide.

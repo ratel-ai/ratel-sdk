@@ -1,8 +1,12 @@
 import { Agent, type Model, type ModelResponse, run, tool, Usage } from "@openai/agents";
-import { type RunRequest, type ServeHandle, serve } from "@ratel-ai/sdk/serve";
-import { afterEach, describe, expect, it } from "vitest";
+import type { RunRequest, ServeHandle } from "@ratel-ai/sdk/tools";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { sandboxTools } from "./serve.js";
+import { fake, openAIAgentsToolsMapping, serve, withRatel } from "./index.js";
+
+vi.mock("@ratel-ai/sdk", () => {
+  throw new Error("serve loaded the native engine");
+});
 
 const handles: ServeHandle[] = [];
 afterEach(async () => {
@@ -73,25 +77,18 @@ function shop() {
   return { tools, refunds };
 }
 
+function shopAgent(model: Model, tools: ReturnType<typeof shop>["tools"]) {
+  return new Agent({ name: "shop", instructions: "Help.", model, tools });
+}
+
 async function runAgent(
   request: Partial<RunRequest>,
-  options: Parameters<typeof sandboxTools>[1] = {},
+  build: (tools: ReturnType<typeof shop>["tools"]) => Parameters<typeof serve>[1] = () => ({}),
 ) {
   const { tools, refunds } = shop();
   const model = new ScriptedModel();
-  const handle = await serve(
-    async () => {
-      const agent = new Agent({
-        name: "shop",
-        instructions: "Help.",
-        model,
-        tools: sandboxTools(tools, options),
-      });
-      const result = await run(agent, "Refund A100");
-      return { reply: result.finalOutput };
-    },
-    { port: 0, host: "127.0.0.1" },
-  );
+  const agent = shopAgent(model, tools);
+  const handle = await serve(agent, { port: 0, host: "127.0.0.1", ...build(tools) });
   handles.push(handle);
   const res = await fetch(`http://127.0.0.1:${handle.port}/ratel/run`, {
     method: "POST",
@@ -99,24 +96,26 @@ async function runAgent(
     body: JSON.stringify({
       v: 1,
       runId: "r1",
-      input: "x",
+      input: { message: "Refund A100" },
       params: {},
       tools: {},
       fixtures: [],
       ...request,
     }),
   });
-  return { body: await res.json(), refunds, seen: model.seen };
+  return { body: await res.json(), refunds, seen: model.seen, agent };
 }
 
-describe("sandboxTools (OpenAI Agents)", () => {
+describe("serve (OpenAI Agents)", () => {
   it("answers a simulated tool from its fake in a real run, and never runs it", async () => {
     const { body, refunds } = await runAgent(
       { tools: { lookup_order: { mode: "live" }, refund_order: { mode: "simulated" } } },
-      { fakes: { refund_order: ({ order_id }) => ({ order_id, status: "simulated" }) } },
+      (tools) => ({
+        fakes: [fake(tools[1], ({ order_id }) => ({ order_id, status: "simulated" }))],
+      }),
     );
     expect(refunds).toEqual([]);
-    expect(body.output).toEqual({ reply: "Refunded." });
+    expect(body.output).toBe("Refunded.");
     expect(body.toolCalls).toEqual([
       {
         name: "lookup_order",
@@ -131,6 +130,21 @@ describe("sandboxTools (OpenAI Agents)", () => {
         result: { order_id: "A100", status: "simulated" },
       },
     ]);
+  });
+
+  it("lists the agent's function tools in declaredTools", async () => {
+    const { body } = await runAgent(
+      { tools: { lookup_order: { mode: "live" }, refund_order: { mode: "simulated" } } },
+      () => ({ fakes: [fake("refund_order", { status: "simulated" })] }),
+    );
+    expect(body.declaredTools.map((t: { name: string }) => t.name)).toEqual([
+      "lookup_order",
+      "refund_order",
+    ]);
+    expect(body.declaredTools[1]).toMatchObject({
+      description: "Refund an order.",
+      inputSchema: { type: "object", properties: { order_id: { type: "string" } } },
+    });
   });
 
   it("answers the model with no_fake for a simulated tool with no fake", async () => {
@@ -157,15 +171,31 @@ describe("sandboxTools (OpenAI Agents)", () => {
     expect(body.toolCalls[1]).toMatchObject({ mode: "recorded", error: { code: "no_fixture" } });
   });
 
-  it("runs a live tool for real", async () => {
-    const { refunds } = await runAgent({
+  it("runs a live tool for real, and leaves the served agent's tools as they were", async () => {
+    const { refunds, agent } = await runAgent({
       tools: { lookup_order: { mode: "live" }, refund_order: { mode: "live" } },
     });
     expect(refunds).toEqual(["A100"]);
+    expect(Object.getOwnPropertySymbols(agent.tools[1])).not.toContain(
+      Symbol.for("@ratel-ai/sdk.tool-hooked"),
+    );
   });
 
   it("leaves hosted tools as they are", () => {
     const hosted = { type: "hosted_tool", name: "web_search" };
-    expect(sandboxTools([hosted])[0]).toBe(hosted);
+    expect(openAIAgentsToolsMapping().read(hosted, undefined)).toBeUndefined();
+  });
+});
+
+describe("withRatel (OpenAI Agents)", () => {
+  it("returns a clone of the agent that runs its tools for real outside a run", async () => {
+    const { tools, refunds } = shop();
+    const agent = shopAgent(new ScriptedModel(), tools);
+    const wrapped = withRatel(agent);
+    expect(wrapped).not.toBe(agent);
+    expect(wrapped).toBeInstanceOf(Agent);
+    const result = await run(wrapped, "Refund A100");
+    expect(result.finalOutput).toBe("Refunded.");
+    expect(refunds).toEqual(["A100"]);
   });
 });

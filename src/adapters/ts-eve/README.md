@@ -69,16 +69,18 @@ For another output, write `ratel.serve.ts` and run it instead of `ratel-eve`. `r
 and uses `CMD ["node", "ratel.serve.ts"]`:
 
 ```ts
-import { readFakes, serveEve } from "@ratel-ai/eve";
+import { readFakes, serve } from "@ratel-ai/eve";
 
-await serveEve({
+await serve({
   fakes: readFakes(),
   output: ({ reply, calls }) => ({ reply, images: calls.map((call) => call.output) }),
 });
 ```
 
-`serveEve` also takes `message` (input to the first message), `url` (an eve server that already
-runs), `command`, `cwd` and `startupTimeoutMs`.
+`serve` also takes `message` (input to the first message), `url` (an eve server that already
+runs), `command`, `cwd` and `startupTimeoutMs`. `fakes` is the object of `ratel.fakes.json`, or a
+list of `fake(name, json)`: eve answers a fake through a tool stub, so a fake is JSON, never a
+function.
 
 See [`examples/sandbox-eve-agent`](../../../examples/sandbox-eve-agent) for an agent that is tested
 in each mode.

@@ -3,10 +3,14 @@ import { AIMessage, type BaseMessage, ToolMessage } from "@langchain/core/messag
 import type { ChatResult } from "@langchain/core/outputs";
 import { DynamicStructuredTool, tool } from "@langchain/core/tools";
 import { createReactAgent } from "@langchain/langgraph/prebuilt";
-import { type RunRequest, type ServeHandle, serve } from "@ratel-ai/sdk/serve";
-import { afterEach, describe, expect, it } from "vitest";
+import type { RunRequest, ServeHandle } from "@ratel-ai/sdk/tools";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { sandboxTools } from "./serve.js";
+import { fake, langGraphToolsMapping, serve, withRatel } from "./index.js";
+
+vi.mock("@ratel-ai/sdk", () => {
+  throw new Error("serve loaded the native engine");
+});
 
 const handles: ServeHandle[] = [];
 afterEach(async () => {
@@ -65,20 +69,12 @@ function shop() {
 
 async function runAgent(
   request: Partial<RunRequest>,
-  options: Parameters<typeof sandboxTools>[1] = {},
+  build: (tools: ReturnType<typeof shop>["tools"]) => Parameters<typeof serve>[1] = () => ({}),
 ) {
   const { tools, refunds } = shop();
   const llm = new ScriptedChatModel({});
-  const handle = await serve(
-    async () => {
-      const agent = createReactAgent({ llm, tools: sandboxTools(tools, options) });
-      const { messages } = await agent.invoke({
-        messages: [{ role: "user", content: "Refund A100" }],
-      });
-      return { reply: messages.at(-1)?.content };
-    },
-    { port: 0, host: "127.0.0.1" },
-  );
+  const graph = createReactAgent({ llm, tools: withRatel(tools, { agent: "shop" }) });
+  const handle = await serve(graph, { port: 0, host: "127.0.0.1", ...build(tools) });
   handles.push(handle);
   const res = await fetch(`http://127.0.0.1:${handle.port}/ratel/run`, {
     method: "POST",
@@ -86,7 +82,7 @@ async function runAgent(
     body: JSON.stringify({
       v: 1,
       runId: "r1",
-      input: "x",
+      input: { message: "Refund A100" },
       params: {},
       tools: {},
       fixtures: [],
@@ -96,20 +92,46 @@ async function runAgent(
   return { body: await res.json(), refunds, seen: llm.seen };
 }
 
-describe("sandboxTools (LangGraph)", () => {
-  it("keeps each tool a LangChain tool", () => {
-    const [wrapped] = sandboxTools(shop().tools);
+describe("withRatel (LangGraph)", () => {
+  it("keeps each tool a LangChain tool, and leaves the tools it got alone", () => {
+    const { tools } = shop();
+    const [wrapped] = withRatel(tools, { agent: "shop" });
     expect(wrapped).toBeInstanceOf(DynamicStructuredTool);
     expect(wrapped.name).toBe("lookup_order");
+    expect(wrapped).not.toBe(tools[0]);
   });
 
+  it("needs the agent's name", () => {
+    expect(() => withRatel(shop().tools, { agent: "" })).toThrow(/agent's name/);
+  });
+
+  it("runs the tools for real outside a run", async () => {
+    const { tools, refunds } = shop();
+    const [, refund] = withRatel(tools, { agent: "shop" });
+    await refund.invoke({ order_id: "A100" });
+    expect(refunds).toEqual(["A100"]);
+  });
+
+  it("reads the name, description and JSON schema of a tool", () => {
+    const facts = langGraphToolsMapping().read(shop().tools[1], undefined);
+    expect(facts).toMatchObject({
+      name: "refund_order",
+      description: "Refund an order.",
+      inputSchema: { type: "object", properties: { order_id: { type: "string" } } },
+    });
+  });
+});
+
+describe("serve (LangGraph)", () => {
   it("answers a simulated tool from its fake in a real ReAct agent, and never runs it", async () => {
     const { body, refunds } = await runAgent(
       { tools: { lookup_order: { mode: "live" }, refund_order: { mode: "simulated" } } },
-      { fakes: { refund_order: ({ order_id }) => ({ order_id, status: "simulated" }) } },
+      (tools) => ({
+        fakes: [fake(tools[1], ({ order_id }) => ({ order_id, status: "simulated" }))],
+      }),
     );
     expect(refunds).toEqual([]);
-    expect(body.output).toEqual({ reply: "Refunded." });
+    expect(body.output).toBe("Refunded.");
     expect(body.toolCalls).toEqual([
       {
         name: "lookup_order",
@@ -123,6 +145,10 @@ describe("sandboxTools (LangGraph)", () => {
         mode: "simulated",
         result: { order_id: "A100", status: "simulated" },
       },
+    ]);
+    expect(body.declaredTools.map((t: { name: string }) => t.name)).toEqual([
+      "lookup_order",
+      "refund_order",
     ]);
   });
 
@@ -155,5 +181,9 @@ describe("sandboxTools (LangGraph)", () => {
       tools: { lookup_order: { mode: "live" }, refund_order: { mode: "live" } },
     });
     expect(refunds).toEqual(["A100"]);
+  });
+
+  it("takes only a graph", () => {
+    expect(() => serve({} as never)).toThrow(/compiled graph/);
   });
 });

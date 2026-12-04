@@ -1,5 +1,6 @@
 import type { MastraDBMessage } from "@mastra/core/agent";
-import { GET_SKILL_CONTENT_ID, INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk";
+// The native-free subpath: importing the adapter never loads the native engine.
+import { GET_SKILL_CONTENT_ID, INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk/tools";
 
 /**
  * The turn surface of an adapted view. Optional because the adapter peers SDKs

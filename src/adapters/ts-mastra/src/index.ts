@@ -5,7 +5,19 @@
  * `createTool`) and `MastraDBMessage` shapes and adds a per-turn recall input
  * processor for an Agent's `inputProcessors`.
  *
+ * `serve(agent, { fakes })`, `fake(tool, fn)` and `withRatel(agent)` run the agent on Ratel's
+ * evals (ADR 0019 of ratel-ai/ratel).
+ *
  * @packageDocumentation
  */
 
 export { type MastraExt, type MastraOptions, type MastraTool, mastra } from "./mastra.js";
+export {
+  fake,
+  type MastraServeOptions,
+  type MastraTyping,
+  mastraToolsMapping,
+  serve,
+  type WithRatelOptions,
+  withRatel,
+} from "./serve.js";

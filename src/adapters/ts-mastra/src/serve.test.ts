@@ -1,9 +1,13 @@
 import { Agent } from "@mastra/core/agent";
 import { createTool, Tool } from "@mastra/core/tools";
-import { type RunRequest, type ServeHandle, serve } from "@ratel-ai/sdk/serve";
-import { afterEach, describe, expect, it } from "vitest";
+import type { RunRequest, ServeHandle } from "@ratel-ai/sdk/tools";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { sandboxTools } from "./serve.js";
+import { fake, serve, withRatel } from "./index.js";
+
+vi.mock("@ratel-ai/sdk", () => {
+  throw new Error("serve loaded the native engine");
+});
 
 const handles: ServeHandle[] = [];
 afterEach(async () => {
@@ -101,28 +105,23 @@ function shop() {
       },
     }),
   };
-  return { tools, refunds };
+  const agent = new Agent({
+    id: "shop",
+    name: "shop",
+    instructions: "Help the customer.",
+    model: scriptedModel() as never,
+    tools,
+    defaultOptions: { maxSteps: 5 },
+  });
+  return { agent, tools, refunds };
 }
 
 async function runAgent(
   run: Partial<RunRequest>,
-  options: Parameters<typeof sandboxTools>[1] = {},
+  build: (s: ReturnType<typeof shop>) => Parameters<typeof serve>[1] = () => ({}),
 ) {
-  const { tools, refunds } = shop();
-  const handle = await serve(
-    async () => {
-      const agent = new Agent({
-        id: "shop",
-        name: "shop",
-        instructions: "Help the customer.",
-        model: scriptedModel() as never,
-        tools: sandboxTools(tools, options),
-      });
-      const result = await agent.generate("Refund A100", { maxSteps: 5 });
-      return { reply: result.text };
-    },
-    { port: 0, host: "127.0.0.1" },
-  );
+  const s = shop();
+  const handle = await serve(s.agent, { port: 0, host: "127.0.0.1", ...build(s) });
   handles.push(handle);
   const res = await fetch(`http://127.0.0.1:${handle.port}/ratel/run`, {
     method: "POST",
@@ -130,30 +129,26 @@ async function runAgent(
     body: JSON.stringify({
       v: 1,
       runId: "r1",
-      input: "x",
+      input: { message: "Refund A100" },
       params: {},
       tools: {},
       fixtures: [],
       ...run,
     }),
   });
-  return { body: await res.json(), refunds };
+  return { body: await res.json(), refunds: s.refunds, agent: s.agent };
 }
 
-describe("sandboxTools (Mastra)", () => {
-  it("keeps each tool a Mastra Tool", () => {
-    const wrapped = sandboxTools(shop().tools);
-    expect(wrapped.refund_order).toBeInstanceOf(Tool);
-    expect(wrapped.refund_order.id).toBe("refund_order");
-  });
-
+describe("serve (Mastra)", () => {
   it("answers a simulated tool from its fake in a real Agent loop, and never runs it", async () => {
     const { body, refunds } = await runAgent(
       { tools: { lookup_order: { mode: "live" }, refund_order: { mode: "simulated" } } },
-      { fakes: { refund_order: ({ order_id }) => ({ order_id, status: "simulated" }) } },
+      ({ tools }) => ({
+        fakes: [fake(tools.refund_order, ({ order_id }) => ({ order_id, status: "simulated" }))],
+      }),
     );
     expect(refunds).toEqual([]);
-    expect(body.output).toEqual({ reply: "Refunded." });
+    expect(body.output).toBe("Refunded.");
     expect(body.toolCalls).toEqual([
       {
         name: "lookup_order",
@@ -168,6 +163,21 @@ describe("sandboxTools (Mastra)", () => {
         result: { order_id: "A100", status: "simulated" },
       },
     ]);
+  });
+
+  it("lists the agent's tools in declaredTools, with their schemas", async () => {
+    const { body } = await runAgent(
+      { tools: { lookup_order: { mode: "live" }, refund_order: { mode: "simulated" } } },
+      () => ({ fakes: [fake("refund_order", { status: "simulated" })] }),
+    );
+    expect(body.declaredTools.map((t: { name: string }) => t.name)).toEqual([
+      "lookup_order",
+      "refund_order",
+    ]);
+    expect(body.declaredTools[1]).toMatchObject({
+      description: "Refund an order.",
+      inputSchema: { type: "object", properties: { order_id: { type: "string" } } },
+    });
   });
 
   it("answers recorded tools from the fixtures and fails a missing one with no_fixture", async () => {
@@ -185,7 +195,7 @@ describe("sandboxTools (Mastra)", () => {
     expect(body.toolCalls[1]).toMatchObject({ mode: "recorded", error: { code: "no_fixture" } });
   });
 
-  it("fails a simulated tool with no fake with no_fake", async () => {
+  it("fails a simulated tool with no fake with no_fake outside a Ratel sandbox", async () => {
     const { body, refunds } = await runAgent({
       tools: { lookup_order: { mode: "live" }, refund_order: { mode: "simulated" } },
     });
@@ -193,10 +203,39 @@ describe("sandboxTools (Mastra)", () => {
     expect(body.toolCalls[1]).toMatchObject({ mode: "simulated", error: { code: "no_fake" } });
   });
 
-  it("runs a live tool for real", async () => {
-    const { refunds } = await runAgent({
+  it("runs a live tool for real, and leaves the served agent's tools as they were", async () => {
+    const { refunds, agent } = await runAgent({
       tools: { lookup_order: { mode: "live" }, refund_order: { mode: "live" } },
     });
+    expect(refunds).toEqual(["A100"]);
+    const tools = (await agent.listTools()) as Record<string, unknown>;
+    expect(tools.refund_order).toBeInstanceOf(Tool);
+    expect(Object.getOwnPropertySymbols(tools.refund_order)).not.toContain(
+      Symbol.for("@ratel-ai/sdk.tool-hooked"),
+    );
+  });
+});
+
+describe("withRatel (Mastra)", () => {
+  it("returns a copy of the agent whose tools keep their class, and leaves the agent alone", async () => {
+    const { agent } = shop();
+    const wrapped = withRatel(agent);
+    // A @mastra/core with no Agent.__fork (before 1.2x) wraps the agent itself.
+    if (typeof (agent as { __fork?: unknown }).__fork === "function") {
+      expect(wrapped).not.toBe(agent);
+    }
+    const tools = (await wrapped.listTools()) as Record<string, { id: string }>;
+    expect(tools.refund_order).toBeInstanceOf(Tool);
+    expect(tools.refund_order.id).toBe("refund_order");
+    expect(Object.getOwnPropertySymbols(tools.refund_order)).toContain(
+      Symbol.for("@ratel-ai/sdk.tool-hooked"),
+    );
+  });
+
+  it("runs the tools for real outside a run", async () => {
+    const { agent, refunds } = shop();
+    const result = await withRatel(agent).generate("Refund A100");
+    expect(result.text).toBe("Refunded.");
     expect(refunds).toEqual(["A100"]);
   });
 });
