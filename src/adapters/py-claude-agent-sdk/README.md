@@ -107,6 +107,10 @@ Each tool of an in-process server answers in the mode of the run:
 A run that sets a description for a tool (`tools.<name>.description`) gives the model that
 description for that run. Each run response lists the tools in `declaredTools`.
 
+A run names a tool by its bare name (`refund_order`), so two in-process servers with a tool of
+the same name are refused: `serve` and `with_ratel` raise `TypeError`. Give each tool its own
+name.
+
 The name of a tool is the name it was made with (`refund_order`): use it in `ratel.yaml`, the run
 request and the fixtures. The model sees it as `mcp__shop__refund_order`.
 
