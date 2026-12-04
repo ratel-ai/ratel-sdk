@@ -5,16 +5,26 @@ The agent has one tool of each kind: `tools=`, `@agent.tool` and an MCP server's
 
 from __future__ import annotations
 
+import asyncio
+import datetime
 import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from ratel_ai import telemetry
 
 import ratel_ai_pydantic_ai
@@ -161,6 +171,42 @@ def test_live_runs_the_real_tool(start: Callable[..., str], kind: str) -> None:
     assert status == 200, body
     assert output(body) == real
     assert body["toolCalls"][0]["mode"] == "live"
+
+
+class Order(BaseModel):
+    id: str
+    placed: datetime.date
+
+
+def refund(order: Order) -> str:
+    """Refund an order."""
+    return "refunded for real"
+
+
+def test_recorded_matches_a_tool_with_structured_arguments(start: Callable[..., str]) -> None:
+    args = {"order": {"id": "A1", "placed": "2024-01-02"}}
+    agent = Agent(scripted("refund", args), name="support", tools=[refund])
+    fixtures = [{"tool": "refund", "args": args, "result": "recorded"}]
+    base = start(run_function_of(agent))
+    status, body = post(base, {"refund": {"mode": "recorded"}}, input="Help", fixtures=fixtures)
+    assert status == 200, body
+    assert output(body) == "recorded"
+    assert body["toolCalls"][0]["args"] == args
+
+
+def test_a_model_client_bound_to_its_loop_works_in_every_run(start: Callable[..., str]) -> None:
+    # An HTTP client (AsyncOpenAI's) keeps the loop of the first run that used it.
+    bound: list[asyncio.AbstractEventLoop] = []
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        loop = asyncio.get_running_loop()
+        bound.append(bound[0] if bound else loop)
+        if bound[0] is not loop:
+            raise RuntimeError("Event loop is closed")
+        return ModelResponse(parts=[TextPart("done")])
+
+    base = start(run_function_of(Agent(FunctionModel(respond), name="support")))
+    assert [post(base, {}, input="Help")[0] for _ in range(3)] == [200, 200, 200]
 
 
 def test_the_run_lists_every_tool_of_the_agent(start: Callable[..., str]) -> None:
