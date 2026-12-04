@@ -95,7 +95,7 @@ await serve(supportAgent, {
 - **`fake(tool, fn)`** answers a tool in mode `simulated`. `fn` gets the tool's input and returns its output, typed from the tool's `inputSchema` and `outputSchema`; a value in place of `fn` is the answer of every call. `fake("name", fn)` fakes a tool by its name.
 - **`withRatel(agent)`** returns a copy of the agent whose tools are in its Ratel catalog in production, with no fakes. The catalog goes out at the first call of one of its tools, and again when it changes.
 
-The name of a tool is its key in the agent's `tools` record. The run response lists the agent's tools in `declaredTools`. The package root loads no native code. `serve` and `withRatel` copy the agent with `Agent.__fork()` of `@mastra/core`. On an older `@mastra/core` with no `__fork`, `serve` sets the run's tools on the agent for the run and puts its own back after it, and `withRatel` wraps the tools of the agent itself.
+The name of a tool is its key in the agent's `tools` record. The run response lists the agent's tools in `declaredTools`. The package root loads no native code. `serve` and `withRatel` copy the agent with `Agent.__fork()` of `@mastra/core`. On an older `@mastra/core` with no `__fork` (before 1.25), `serve` sets the run's tools on the agent for the run and puts its own back after it, so its runs take turns: one run's tools and descriptions never reach another. `withRatel` wraps the tools of the agent itself.
 
 ## Limitations
 
