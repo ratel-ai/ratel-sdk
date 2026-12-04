@@ -21,6 +21,8 @@ export interface RunScope {
   readonly declared: Map<string, DeclaredToolDefinition>;
   /** The fakes of the run: the eval entry gives them (see {@link useRunFakes}). */
   fakes: FakeTable;
+  /** The description each hooked tool showed the model in this run, by tool name. */
+  readonly shown: Map<string, string>;
   usage?: Usage;
 }
 
@@ -83,6 +85,7 @@ export function runInScope<T>(request: RunRequest, fn: () => T): { scope: RunSco
     toolCalls: [],
     declared: new Map(),
     fakes: new FakeTable(),
+    shown: new Map(),
   };
   return { scope, result: storage.run(scope, fn) };
 }
