@@ -28,7 +28,7 @@
   "engines": {
     "node": ">=22.13.0"
   },
-  "files": ["dist", "LICENSE.md", "README.md"],
+  "files": ["dist", "LICENSE.md", "README.md", "CHANGELOG.md"],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.type-tests.json",
