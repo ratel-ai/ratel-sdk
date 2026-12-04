@@ -11,8 +11,9 @@ serve(agent, fakes=[fake(refund_order, lambda order_id: {"status": "refunded"})]
 `FunctionTool`, an agent's `as_tool`) and every tool of its MCP servers answers in the mode the
 run request sets, shows the model the description the run sets, and is in the agent's catalog.
 
-`with_ratel(agent)` is the same agent for production: its catalog goes to Ratel at its first run
-and again when it changes, and outside a sandbox run its tools run as before.
+`with_ratel(agent)` is the same agent for production: its catalog goes to Ratel at its first run,
+whether or not the model calls a tool, and again when it changes, and outside a sandbox run its
+tools run as before.
 """
 
 from __future__ import annotations
@@ -96,7 +97,9 @@ class RatelAgent(Agent[Any]):
         """The agent's tools, read and wrapped by the core at each turn."""
         tools = await super().get_all_tools(run_context)
         adapter: ToolsAdapter[Any] = _FunctionTools()
-        hooked: list[Tool] = ratel_tools(tools, adapter, agent=self.ratel_catalog)
+        # Each turn is the agent's call path: the catalog goes out when it changed, also when the
+        # model calls no tool.
+        hooked: list[Tool] = ratel_tools(tools, adapter, agent=self.ratel_catalog, send_now=True)
         return hooked
 
 
@@ -325,9 +328,10 @@ def with_ratel(agent: AgentT, *, name: str | None = None) -> AgentT:
     """The agent with its tools on Ratel, for production and for `serve`.
 
     Returns a clone of the agent (`agent.clone`): every function tool and every tool of its MCP
-    servers is in the agent's catalog. The catalog goes to Ratel at the first run and again when
-    it changes, never at import. Inside a sandbox run, each call answers in the run's mode and
-    the model sees the run's descriptions; outside one, the tools run as before. The agents it
+    servers is in the agent's catalog. The catalog goes to Ratel at the first run, whether or not
+    the model calls a tool, and again when it changes; never at import. Inside a sandbox run,
+    each call answers in the run's mode and the model sees the run's descriptions; outside one,
+    the tools run as before. The agents it
     hands off to (listed, or through `handoff(agent)`) get the same, each with its own catalog.
     The agent you pass stays as it was.
 

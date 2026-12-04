@@ -73,7 +73,7 @@ For each run, `serve` connects the agent's MCP servers that are not connected ye
 
 ### `with_ratel(agent, *, name=None)`
 
-Returns a clone of the agent (`agent.clone`) with its function tools and the tools of its MCP servers in its Ratel catalog. The agent you pass does not change. The catalog goes to Ratel at the agent's first run and again when it changes, once telemetry is set up; creating the agent sends nothing. Outside a sandbox run, the tools run as before. The agents in `handoffs=` get the same, each with its own catalog, whether you list the agent or a `handoff(agent)`. A custom `Handoff` gets it for the agent it returns, when it hands off.
+Returns a clone of the agent (`agent.clone`) with its function tools and the tools of its MCP servers in its Ratel catalog. The agent you pass does not change. The catalog goes to Ratel at the agent's first run, whether or not the model calls a tool, and again when it changes, once telemetry is set up; creating the agent sends nothing. Outside a sandbox run, the tools run as before. The agents in `handoffs=` get the same, each with its own catalog, whether you list the agent or a `handoff(agent)`. A custom `Handoff` gets it for the agent it returns, when it hands off.
 
 An agent used as a tool (`other_agent.as_tool(...)`) is one function tool: its fake answers for the whole agent. For the tools of that agent to follow the modes too, call `with_ratel(other_agent).as_tool(...)`.
 
