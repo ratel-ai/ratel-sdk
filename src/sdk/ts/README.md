@@ -1791,6 +1791,58 @@ second argument, `{ name }`: a fake that takes an optional second parameter of i
 `{"error": {"code", "message"}}`. `currentRun()` gives the run id and the W3C `traceparent`, and
 `recordUsage({inputTokens, outputTokens, costUsd})` adds model usage to the response.
 
+### The core of `serve(agent)` (`@ratel-ai/sdk/tools`)
+
+Each framework package exports `serve(agent, { fakes })`, `withRatel(agent)` and `fake(tool, fn)`,
+built on this subpath. It is for adapter authors:
+
+- `agentRun(run, { fakes })` and `serveAgent(run, options)`: the run function of an agent for
+  `serve()`. Each run gets the fakes, the standard input as messages (`{ messages }`, `{ message }`
+  or a string, else `invalid_input`), the params, the run id and the `traceparent`. The run runs
+  inside the run's trace context (read by the global OpenTelemetry propagator), and telemetry is
+  flushed after it. `recordUsage(usage)` adds the run's tokens to its response.
+- `ratelTools(tools, adapter, { agent, fakes })`: wraps a record or a list of a framework's tools,
+  returned with the same shape and type. The adapter is the package's existing adapter object
+  (`aiSdk()`), which carries `read`, `wrap` and `describe`. Each tool applies the mode of the run
+  like `tool()`, takes the description that the run request gives it
+  (`tools.<name>.description`), and is in the agent's catalog.
+- `sendAgentCatalog(agent, tools)`: the agent's catalog. Inside a run, the tools go in
+  `declaredTools` of the run response. The definitions go out as `ratel.catalog.definition` log
+  events with `gen_ai.agent.name`, at the first run (or the first call of a wrapped tool) and again
+  when the catalog changes, never at import.
+- `sendToolCatalogs(agent?)`: the catalogs of the tools that `ratelTools` wrapped outside a run
+  (`withRatel` at start-up). `agentRun` calls it when each run starts, so `declaredTools` lists
+  those tools even when the agent calls none. An adapter calls it on the agent's call path in
+  production. A run that sets a description for one of those tools, and no wrapper of the run
+  showed it to the model, fails with `override_unsupported`.
+- `refuseOutsideDescriptions(agent?)`: inside a run, fails with `override_unsupported` before
+  the agent runs when the run sets a description for a tool wrapped outside the run. An adapter
+  whose serve takes an agent built at start-up (a compiled graph) calls it when the run starts.
+- `fakeFor<Typing>()`: the package's `fake(tool, fn)`, typed from its tools through a
+  `ToolTyping`. `fake("name", fn)` is untyped, for MCP tools and context functions.
+
+Outside a run a wrapped tool returns what the real tool returns, as it is: a tool whose
+`execute` is an async generator still streams. In mode `live` a streaming tool passes each value
+on, and the run records its last value.
+
+A simulated tool answers from its fake: the `fakes` of `ratelTools`, else the run's (the eval
+entry gives them, `useRunFakes()`), by the tool object or by its name. Without one, it asks Ratel's
+simulator inside a Ratel sandbox (`RATEL_BASE_URL` set), and fails with `no_fake` elsewhere. A
+context function of `tool(name, { execute })` takes the run's fake of its name. The subpath never
+loads the native engine.
+
+```ts
+import { serve } from "@ratel-ai/sdk/serve";
+import { agentRun, fake, ratelTools } from "@ratel-ai/sdk/tools";
+import { aiSdk } from "@ratel-ai/vercel-ai-sdk";
+
+serve(
+  agentRun(({ messages }) => generateText({ model, tools: ratelTools(tools, aiSdk(), { agent: "support" }), messages }), {
+    fakes: [fake(refundOrder, ({ orderId }) => ({ orderId, status: "refunded" }))],
+  }),
+);
+```
+
 ## Package layout
 
 `src/` is the TypeScript surface (including `embedding-artifact.ts` for build/warm helpers), `native/` contains the NAPI binding, `npm/` holds platform packages, and tests live beside their source. From the repository root, build with `pnpm --filter @ratel-ai/telemetry build && pnpm --filter @ratel-ai/sdk... build`; test with `pnpm --filter @ratel-ai/telemetry build && pnpm --filter @ratel-ai/sdk test`.

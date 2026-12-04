@@ -21,6 +21,10 @@
       "v": 1, "runId": "r", "input": 1, "params": { "history": [{ "role": "user" }] }, "tools": {}, "fixtures": [] } },
     { "schema": "run-request", "name": "run-request.unknown-tool-mode", "valid": false, "path": "/tools/refund_order/mode", "document": {
       "v": 1, "runId": "r", "input": 1, "params": {}, "tools": { "refund_order": { "mode": "real" } }, "fixtures": [] } },
+    { "schema": "run-request", "name": "run-request.tool-description", "valid": true, "document": {
+      "v": 1, "runId": "r", "input": 1, "params": {}, "tools": { "refund_order": { "mode": "simulated", "description": "Refunds a paid order." } }, "fixtures": [] } },
+    { "schema": "run-request", "name": "run-request.tool-description-not-string", "valid": false, "path": "/tools/refund_order/description", "document": {
+      "v": 1, "runId": "r", "input": 1, "params": {}, "tools": { "refund_order": { "mode": "simulated", "description": 7 } }, "fixtures": [] } },
     { "schema": "run-request", "name": "run-request.fixture-without-result", "valid": false, "path": "/fixtures/0/result", "document": {
       "v": 1, "runId": "r", "input": 1, "params": {}, "tools": {}, "fixtures": [{ "tool": "get_weather", "args": {} }] } },
     { "schema": "run-request", "name": "run-request.bad-traceparent", "valid": false, "path": "/traceparent", "document": {
@@ -34,6 +38,8 @@
         { "name": "cancel_order", "args": { "id": "42" }, "mode": "simulated", "error": { "code": "no_fake", "message": "The tool cancel_order is simulated and has no fake handler." } }
       ],
       "usage": { "inputTokens": 1200, "outputTokens": 80, "costUsd": 0.0048 } } },
+    { "schema": "run-response", "name": "run-response.declared-tools", "valid": true, "document": {
+      "output": "ok", "declaredTools": [{ "name": "refund_order", "description": "Refunds an order.", "inputSchema": { "type": "object" } }] } },
     { "schema": "run-response", "name": "run-response.text-output", "valid": true, "document": { "output": "plain text" } },
     { "schema": "run-response", "name": "run-response.null-output", "valid": true, "document": { "output": null } },
     { "schema": "run-response", "name": "run-response.missing-output", "valid": false, "path": "/output", "document": { "toolCalls": [] } },

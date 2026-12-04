@@ -336,10 +336,57 @@ each tool (default `simulated`): `simulated` answers from `fake` (none: `ToolCal
 `live` from `execute`. The response lists each call with its mode. `fake=simulate(description=,
 schema=)` lets Ratel answer a simulated call from a recorded call or its model, as in TypeScript (a
 429 fails the call with `simulator_budget`). In a process with no server of
-`serve`, a tool runs `execute`. `current_run()` gives the run id and the traceparent, and
+`serve`, a tool runs `execute`. An async `run` runs on one event loop that the process keeps for
+every run, so a client that one run makes (an `AsyncOpenAI` client, an MCP session) still works in
+the next. A tool's arguments go in the response and match the fixtures as JSON: a Pydantic model,
+a dataclass or a date as its JSON. `current_run()` gives the run id and the traceparent, and
 `record_usage()` adds model usage. The values of the secrets in `$RATEL_SECRET_NAMES` are redacted
 from each response. See
 [`examples/sandbox-python-agent`](../../../examples/sandbox-python-agent/README.md).
+
+### The core of `serve(agent)`: `ratel_ai.tools`
+
+Each framework package exports `serve(agent, fakes=[...])`, `with_ratel(agent)` and
+`fake(tool, fn)`, built on this module. It is for adapter authors:
+
+- `agent_run(run, fakes=[...])` and `serve_agent(run, fakes=[...])`: the run function of an agent
+  for `serve`. Each run gets the fakes and an `AgentCall`: the standard input as messages
+  (`{"messages": [...]}`, `{"message": ...}` or a string, else `invalid_input`), the params, the
+  run id and the `traceparent`. `run` can be sync or async; telemetry is flushed after it. With
+  OpenTelemetry installed, `run` runs in the run's trace: its spans continue it.
+- `ratel_tools(tools, adapter=None, *, agent=None, fakes=(), send_now=False)`: wraps a list or a dict of tools,
+  returned with the same shape. Each tool applies the mode of the run like `tool()`, takes the
+  description that the run request gives it (`tools.<name>.description`), and is in the agent's
+  catalog. Plain functions need no adapter: the name is the dict key or `__name__`, the
+  description the docstring, the schema the signature. A `functools.partial` takes its
+  function's name; a callable with no name (an object with `__call__`) raises `TypeError` unless
+  a dict key names it. A framework's tool objects go through a
+  `ToolsAdapter` (`read`, `wrap`, `describe`). Outside a run the catalog goes out at the first call of
+  a tool; with `send_now=True` it goes out at once (once per change), which an adapter sets on
+  the agent's call path so an agent whose tools are never called still has a catalog.
+- `send_agent_catalog(agent, tools)`: the agent's catalog. Inside a run, the tools go in
+  `declaredTools` of the run response. The definitions go out as `ratel.catalog.definition` log
+  events with `gen_ai.agent.name`, at the first run (or the first call of a wrapped tool) once
+  telemetry is set up, and again when the catalog changes, never at import.
+- `fake(tool, fn)`: with a function, mypy checks `fn` against it (the same arguments, the same
+  result or an awaitable of it, or a fixed result). `fake("name", fn)` is untyped, for MCP tools
+  and context functions.
+
+A simulated tool answers from its fake: the `fakes` of `ratel_tools`, else the run's
+(`use_run_fakes`), by the tool or by its name. Without one, it asks Ratel's simulator inside a
+Ratel sandbox (`RATEL_BASE_URL` set), and fails with `no_fake` elsewhere. A context function of
+`tool(name, execute)` takes the run's fake of its name.
+
+```python
+from ratel_ai.serve import serve
+from ratel_ai.tools import agent_run, fake, ratel_tools
+
+def reply(call):
+    tools = ratel_tools([lookup_order, refund_order], agent="support")
+    return my_agent(tools).reply(call.messages)
+
+serve(agent_run(reply, fakes=[fake(refund_order, lambda order_id: {"status": "refunded"})]))
+```
 
 ### Tools on a worker thread
 

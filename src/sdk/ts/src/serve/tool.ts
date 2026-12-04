@@ -38,7 +38,8 @@ export class ToolCallError extends Error {
  * Wrap a tool so each run applies its mode. Inside a run of {@link serve}, the request sets the
  * mode (default `simulated`):
  *
- * - `simulated` answers from `fake`. With no `fake`, the call fails with the code `no_fake`.
+ * - `simulated` answers from `fake`, else from the run's fake of the same name (see `fake()` and
+ *   {@link useRunFakes}). With neither, the call fails with the code `no_fake`.
  * - `recorded` answers from the fixture with the same tool name and normalized arguments. With
  *   no fixture, the call fails with the code `no_fixture`.
  * - `live` runs `execute`.
@@ -90,8 +91,14 @@ async function answer<A, R>(
     }
     return structuredClone(fixture.result) as R;
   }
-  if (typeof handlers.fake !== "function") {
+  if (typeof handlers.fake === "function") return handlers.fake(args, { name });
+  const given = activeRun()?.fakes.find(name);
+  if (!given) {
     throw new ToolCallError("no_fake", `The tool ${name} is simulated and has no fake handler.`);
   }
-  return handlers.fake(args, { name });
+  return (
+    typeof given.fake === "function"
+      ? (given.fake as (args: A, call: ToolCallInfo) => R | Promise<R>)(args, { name })
+      : structuredClone(given.fake)
+  ) as R;
 }

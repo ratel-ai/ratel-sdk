@@ -6,13 +6,16 @@ import type {
   RecallRef,
   SearchCapabilitiesResult,
 } from "@ratel-ai/sdk";
+// The native-free subpath: importing the adapter never loads the native engine.
 import {
   INVOKE_TOOL_ERROR_CAUSE,
   INVOKE_TOOL_ID,
   isInvokeToolError,
   SEARCH_CAPABILITIES_ID,
-} from "@ratel-ai/sdk";
+  type ToolsAdapter,
+} from "@ratel-ai/sdk/tools";
 import { asSchema, jsonSchema, type ModelMessage, type Tool, tool } from "ai";
+import { type AiSdkTyping, aiSdkToolsMapping } from "./tools-hook.js";
 import { AiSdkTurns, recallCallId, type TurnCapableBase } from "./turns.js";
 
 type SchemaField = "inputSchema" | "outputSchema";
@@ -102,10 +105,13 @@ export interface AiSdkOptions {
  * @param options - Opt-ins; see {@link AiSdkOptions}.
  * @returns A {@link RatelAdapter} over the AI SDK's tool and message types.
  */
-export function aiSdk(options: AiSdkOptions = {}): RatelAdapter<Tool, ModelMessage, AiSdkExt> {
+export function aiSdk(
+  options: AiSdkOptions = {},
+): RatelAdapter<Tool, ModelMessage, AiSdkExt> & ToolsAdapter<Tool, AiSdkTyping> {
   const turns = new AiSdkTurns(options.captureUserMessage === true);
   return {
     name: "ai-sdk",
+    ...aiSdkToolsMapping(),
 
     ingest(id, t) {
       const execute = t.execute;
