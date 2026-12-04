@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DeclaredToolDefinition } from "../serve/contract.js";
-import { declareRunTools } from "../serve/scope.js";
+import { activeRun, declareRunTools } from "../serve/scope.js";
+import { ToolCallError } from "../serve/tool.js";
 import { recordAgentCatalogDefinitions } from "../telemetry.js";
 
 // The hash of the catalog that went out last, per agent: once per process and content.
@@ -65,6 +66,29 @@ export function sendToolCatalogs(agent?: string): void {
     if (agent !== undefined && name !== agent) continue;
     if (name === "") declareRunTools([...tools.values()]);
     else sendAgentCatalog(name, [...tools.values()]);
+  }
+}
+
+/**
+ * Inside a run, fail with `override_unsupported` when the run sets a description for a tool that
+ * `ratelTools` wrapped outside a run (of `agent`, or of every agent) and that description is not
+ * the tool's own: the model cannot see it. An adapter whose serve never wraps the tools again
+ * (a graph built at start-up) calls it when the run starts, before any tool runs.
+ */
+export function refuseOutsideDescriptions(agent?: string): void {
+  const run = activeRun();
+  if (!run) return;
+  for (const [name, tools] of outside) {
+    if (agent !== undefined && name !== agent) continue;
+    for (const tool of tools.values()) {
+      const wanted = run.tools[tool.name]?.description;
+      if (typeof wanted === "string" && wanted !== tool.description) {
+        throw new ToolCallError(
+          "override_unsupported",
+          `The run sets a description for the tool ${tool.name}, and the tool was wrapped before the run, so the model cannot see it. Build the agent inside the run, or leave the description out.`,
+        );
+      }
+    }
   }
 }
 
