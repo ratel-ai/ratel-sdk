@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **`ratel_ai.tools`: the core of the framework adapters' `serve(agent, fakes=...)`, `with_ratel(agent)` and `fake(tool, fn)`.** `ratel_tools(tools, adapter=None, fakes=..., declare=..., discovery=...)` wraps an agent's tools with the modes of each run (`simulated`, `recorded`, `live`) and the description overrides of a run; plain functions need no adapter (name, docstring and input schema come from the function). `agent_run` and `serve_agent` give the run function of an agent, and `send_agent_catalog` sends the agent's catalog at its first run. The module never loads the native module.
 - **`declaredTools` in the run response** of `protocol/sandbox/v1` (additive), as in `@ratel-ai/sdk`.
 
+### Changed
+
+- **`import ratel_ai` loads no native code.** The package root loads each export on first access, so `import ratel_ai`, `ratel_ai.tools` and `ratel_ai.serve` work on an image without the native module. `from ratel_ai import ToolCatalog` works as before.
+- **`ratel_ai.serve` runs every async run on one event loop** that the process keeps, instead of a new loop per request. A run that is cancelled answers 500 `run_failed`.
+- **Structured tool arguments are JSON in the run response and in fixture matching:** a Pydantic model, a dataclass or a date as its JSON, not its Python text.
+
 - **`User-Agent` on each request to Ratel.** The Platform client, the Tool Picker, intent graph sync and the `configure_telemetry` exporters send `ratel-sdk-python/<version> python/<major>.<minor>` (the exporters put it in front of their own token). A request to another host, such as S3, does not carry it.
 
 ## [0.15.0] - 2026-11-29
