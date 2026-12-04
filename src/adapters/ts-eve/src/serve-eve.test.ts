@@ -11,7 +11,13 @@ afterEach(async () => {
 type Event = { type: string; data: Record<string, unknown> };
 
 /** A fake eve: it records each session it creates and replays the given events. */
-type ToolEntry = { name: string; description: string; inputSchema?: unknown };
+type ToolEntry = {
+  name: string;
+  description: string;
+  inputSchema?: unknown;
+  hasExecute?: boolean;
+  owner?: { kind: string; feature?: string };
+};
 
 function fakeEve(turn: {
   events?: Event[];
@@ -380,5 +386,29 @@ describe("serve (eve)", () => {
         result: { url: "https://x/9.png" },
       },
     ]);
+  });
+
+  it("does not stub an unlisted tool that eve cannot stub (no execute, like web_search)", async () => {
+    const eve = fakeEve({
+      reply: "ok",
+      tools: [
+        {
+          name: "web_search",
+          description: "Searches the web.",
+          hasExecute: false,
+          owner: { kind: "framework", feature: "eve:defaults" },
+        },
+        {
+          name: "bash",
+          description: "Runs a shell command.",
+          hasExecute: true,
+          owner: { kind: "framework", feature: "eve:defaults" },
+        },
+      ],
+    });
+    const base = await start(eve.client);
+    const { status } = await run(base, { tools: {} });
+    expect(status).toBe(200);
+    expect(eve.created[0]?.stubs?.map((stub) => stub.tool)).toEqual(["bash"]);
   });
 });
