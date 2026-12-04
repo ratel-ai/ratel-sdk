@@ -410,3 +410,30 @@ def test_serve_takes_with_ratel_options_and_records_each_call_once(model: Model)
 def test_fake_refuses_anything_but_a_tool_or_a_name() -> None:
     with pytest.raises(TypeError, match="takes a tool"):
         fake(object(), text("x"))  # type: ignore[call-overload]
+
+
+def _search(source: str) -> Any:
+    @tool("search", f"Searches {source}.", {"query": str})
+    async def search(args: dict[str, Any]) -> dict[str, Any]:
+        return text(source)
+
+    return search
+
+
+def _two_servers_with_search() -> ClaudeAgentOptions:
+    return ClaudeAgentOptions(
+        mcp_servers={
+            "shop": create_sdk_mcp_server(name="shop", tools=[_search("the shop")]),
+            "docs": create_sdk_mcp_server(name="docs", tools=[_search("the docs")]),
+        }
+    )
+
+
+def test_two_in_process_servers_with_a_tool_of_the_same_name_are_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ratel_claude_agent_sdk, "serve_agent", lambda run, **_: None)
+    with pytest.raises(TypeError, match="search.*in-process MCP servers shop and docs"):
+        serve(_two_servers_with_search(), agent="support")
+    with pytest.raises(TypeError, match="search"):
+        with_ratel(_two_servers_with_search(), agent="support")

@@ -338,6 +338,7 @@ def _runner(
 ) -> Callable[[AgentCall], Awaitable[Any]]:
     """The function of one run: `serve` gives it to `serve_agent`."""
     base = _original(options)
+    _refuse_same_names(base)
 
     async def run(call: AgentCall) -> Any:
         user, system = _user_and_system(call.messages)
@@ -366,6 +367,7 @@ def _original(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
 
 def _with_tools(options: ClaudeAgentOptions, agent: str | None) -> ClaudeAgentOptions:
     """A copy of the options: each in-process server wrapped, and Ratel's hooks."""
+    _refuse_same_names(options)
     servers: Any = options.mcp_servers
     # The tools that answer their own modes, by the name the model sees: mcp__<key>__<tool>.
     in_process: list[str] = []
@@ -380,6 +382,28 @@ def _with_tools(options: ClaudeAgentOptions, agent: str | None) -> ClaudeAgentOp
         servers = wrapped_servers
     hooks = ratel_hooks(options.hooks, in_process=in_process)
     return dataclasses.replace(options, mcp_servers=servers, hooks=cast("Any", hooks))
+
+
+def _refuse_same_names(options: ClaudeAgentOptions) -> None:
+    """Refuse two in-process servers with a tool of the same name.
+
+    A run names a tool by its bare name: the two tools would share one mode, one fake and one
+    catalog entry.
+    """
+    servers: Any = options.mcp_servers
+    if not isinstance(servers, Mapping):
+        return
+    owner: dict[str, str] = {}
+    for key, server in servers.items():
+        if server.get("type") != "sdk":
+            continue
+        for sdk_tool in _tools_of(server["instance"]) or []:
+            first = owner.setdefault(sdk_tool.name, key)
+            if first != key:
+                raise TypeError(
+                    f"ratel: the tool {sdk_tool.name} is on the in-process MCP servers {first} and "
+                    f"{key}. A run sets a tool's mode by its name, so give each tool its own name."
+                )
 
 
 def _wrap_server(server: Any, agent: str | None) -> tuple[Any, list[str]]:
