@@ -16,7 +16,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-dependencies = ["ratel-ai>=0.15.0", "openai-agents>=0.26,<0.27"]
+dependencies = ["ratel-ai>=0.16.0", "openai-agents>=0.26,<0.27"]
 
 [project.urls]
 Homepage = "https://github.com/ratel-ai/ratel-sdk"
