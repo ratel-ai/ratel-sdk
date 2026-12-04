@@ -1767,6 +1767,12 @@ Ratel runs the Docker image of an agent and sends one request for each run
 answer the contract: `GET /ratel/health` and `POST /ratel/run` on `$PORT` (default 8080). The subpath
 uses Node built-ins only and never loads the native addon.
 
+An agent built on a framework uses the `serve(agent, { fakes })` of its framework's package instead
+(`@ratel-ai/vercel-ai-sdk`, `@ratel-ai/mastra`, `@ratel-ai/openai-agents`, `@ratel-ai/langgraph`,
+`@ratel-ai/eve`; see [`src/adapters`](../../adapters/README.md)). The `ratel` CLI writes and checks
+the entry: `npx @ratel-ai/cli init`, then `npx @ratel-ai/cli doctor` (`@ratel-ai/cli` 0.4.0 or
+later; its versions 0.2.0 and lower are the old MCP gateway CLI).
+
 ```ts
 import { serve, tool } from "@ratel-ai/sdk/serve";
 

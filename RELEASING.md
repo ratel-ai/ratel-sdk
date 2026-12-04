@@ -2,7 +2,7 @@
 
 How a new version of a Ratel package is published. Read end-to-end before cutting a release.
 
-Ratel releases **per unit** (ADR-0008): ten independently-versioned release units, each on
+Ratel releases **per unit** (ADR-0008): nineteen independently-versioned release units, each on
 its own tag prefix, routed through one `release.yml`. There is no workspace-shared version —
 each unit carries its own version in its own manifest and ships on its own cadence.
 
@@ -20,6 +20,15 @@ each unit carries its own version in its own manifest and ships on its own caden
 | `mastra` | `mastra-v*` | `@ratel-ai/mastra` on npm | `src/adapters/ts-mastra/package.json` |
 | `rankers-ts` | `rankers-ts-v*` | `@ratel-ai/rankers-plugin` + 5 platform packages on npm | `src/rankers/ts/package.json` |
 | `rankers-py` | `rankers-py-v*` | `ratel-ai-rankers-plugin` on PyPI | `src/rankers/python/pyproject.toml` |
+| `cli` | `cli-v*` | `@ratel-ai/cli` on npm | `src/cli/ts/package.json` |
+| `eve` | `eve-v*` | `@ratel-ai/eve` on npm | `src/adapters/ts-eve/package.json` |
+| `openai-agents-ts` | `openai-agents-ts-v*` | `@ratel-ai/openai-agents` on npm | `src/adapters/ts-openai-agents/package.json` |
+| `langgraph-ts` | `langgraph-ts-v*` | `@ratel-ai/langgraph` on npm | `src/adapters/ts-langgraph/package.json` |
+| `claude-agent-sdk-ts` | `claude-agent-sdk-ts-v*` | `@ratel-ai/claude-agent-sdk` on npm | `src/adapters/ts-claude-agent-sdk/package.json` |
+| `pydantic-ai-py` | `pydantic-ai-py-v*` | `ratel-ai-pydantic-ai` on PyPI | `src/adapters/py-pydantic-ai/pyproject.toml` |
+| `openai-agents-py` | `openai-agents-py-v*` | `ratel-ai-openai-agents` on PyPI | `src/adapters/py-openai-agents/pyproject.toml` |
+| `langgraph-py` | `langgraph-py-v*` | `ratel-ai-langgraph` on PyPI | `src/adapters/py-langgraph/pyproject.toml` |
+| `claude-agent-sdk-py` | `claude-agent-sdk-py-v*` | `ratel-ai-claude-agent-sdk` on PyPI | `src/adapters/py-claude-agent-sdk/pyproject.toml` |
 
 The units are registered once, in [`scripts/release-units.mjs`](scripts/release-units.mjs)
 — the single source of truth that the tag gate, the `releasable` helper, the changelog
@@ -33,6 +42,17 @@ specifier the adapter ships needs an explicit pin step in the job. Its npm name 
 bootstrapped by a manual first-publish (`scripts/publish-rc.sh --unit vercel-ai-sdk`) before
 the Trusted Publisher could exist. The `release` environment's tag policy must allow
 `vercel-ai-sdk-v*`, or the publish job hangs at the deploy gate.
+
+The **serve(agent) adapters** (ADR 0019 of `ratel-ai/ratel`: `serve`, `withRatel`, `fake`) are
+the last eight rows. Where a framework has both a TS and a Python package, the unit id names the
+language (`langgraph-ts`, `langgraph-py`). Two jobs of `release.yml` publish them, one per
+registry: `publish-ts-adapter` (npm, OIDC with provenance; it pins the `@ratel-ai/sdk` peer to
+the ADR-0020 floor range with `scripts/pin-adapter-sdk-peer.mjs --no-workspace`, which fails on
+any other `workspace:` specifier) and `publish-py-adapter` (PyPI Trusted Publishing; it builds
+the pure-Python wheel + sdist and checks that the package's `ratel-ai>=…` range resolves on PyPI
+before the upload). Each job takes exactly the units of `ADAPTER_UNITS.npm` / `ADAPTER_UNITS.pypi`
+in `release-units.mjs`, and `release-units.test.mjs` checks the two lists. None of these names is
+on its registry yet: see [First publication of the serve(agent) adapters](#first-publication-of-the-serveagent-adapters).
 
 The `sdk-ts` unit is internally lockstep: the loader `@ratel-ai/sdk`, its five per-OS native
 packages (`@ratel-ai/sdk-darwin-arm64`, `-darwin-x64`, `-linux-x64-gnu`, `-linux-arm64-gnu`,
@@ -69,6 +89,18 @@ While the TS floor is a prerelease, npm's `latest` SDK sits below it, so the plu
 `packages/sdk/llms.txt` install both packages at `@rc` (`scripts/rankers-sdk-floor.test.mjs` enforces it). Once
 the floor is GA and both packages hold `latest`, drop the `@rc` from those install lines.
 
+The **`cli`** unit (`@ratel-ai/cli`, bin `ratel`: `ratel push`, `ratel run`, `ratel eval`) is an
+npm-only, pure-language unit with a runtime `dependencies` entry on `@ratel-ai/sdk` via
+`workspace:^`. Its `publish-cli` job has the shape of the adapter jobs: it builds in CI, pins
+that specifier to `^<version of src/sdk/ts/package.json>` (the range `pnpm pack` writes), checks
+that the range is on npm, then publishes from the package directory over OIDC. Release `sdk-ts`
+**before** `cli`. The npm name is older than the unit: versions `0.2.0` and lower, `0.3.0-rc.1`
+and `0.3.0-rc.2` are the MCP gateway CLI that `ratel-ai/ratel` published. `0.4.0` is the first
+version from this repo (there is no `0.3.0`), so the name needs no first-time bootstrap, but its
+Trusted Publisher must name this repo (see Once-per-repo prep). After `0.4.0` is `latest`, an npm
+owner deprecates the gateway versions: `npm deprecate "@ratel-ai/cli@<=0.3.0-rc.2" "<message>"`
+(npm matches prereleases in this range).
+
 The SDKs moved here from `ratel-ai/ratel` (the platform repo). ADR links below point at
 `ratel-ai/ratel`'s `docs/adr/`.
 
@@ -78,7 +110,7 @@ The SDKs moved here from `ratel-ai/ratel` (the platform repo). ADR links below p
 
 - **`release.yml`** — fires on any `core-v*` / `sdk-ts-v*` / `sdk-py-v*` / `telemetry-core-v*` /
   `telemetry-ts-v*` / `telemetry-py-v*` / `mastra-v*` / `vercel-ai-sdk-v*` / `rankers-ts-v*` /
-  `rankers-py-v*` tag push (and supports `workflow_dispatch` with
+  `rankers-py-v*` / `cli-v*` tag push (and supports `workflow_dispatch` with
   `dry_run: true` for rehearsal: every publish runs with `--dry-run`, PyPI only runs
   `twine check`, and crates.io skips the OIDC token exchange). The `release` environment admits only
   release tags and `v*` branches, so dispatch a dry run from a `v*` branch. Its first job,
@@ -188,7 +220,13 @@ payload without applying. Run the E2E locally per `e2e/README.md`.
   `ratel-ai/ratel-sdk` as the repository (the old entries name `ratel-ai/ratel`).
   **Not yet done:** `@ratel-ai/rankers-plugin` + its 5 platform packages (npm) and
   `ratel-ai-rankers-plugin` (PyPI) need the first-time bootstrap below, then a Trusted Publisher.
-  Every unit's registry name is registered and has shipped at least once, including
+  **Not yet done:** `@ratel-ai/cli` already exists on npm, and `ratel-ai/ratel` published each
+  of its versions up to `0.3.0-rc.2` (the provenance of those versions names that repo and its
+  `release.yml`). An npm owner must set the Trusted Publisher of `@ratel-ai/cli` to
+  `ratel-ai/ratel-sdk`, `release.yml`, environment `release` before the first `cli-v*` tag.
+  **Not yet done:** the eight serve(agent) adapter names are on no registry; see
+  [First publication of the serve(agent) adapters](#first-publication-of-the-serveagent-adapters).
+  Every other unit's registry name is registered and has shipped at least once, including
   `ratel-ai-telemetry` on both PyPI and crates.io and both adapter names on npm.
   `@ratel-ai/telemetry-otlp` is out of the repo and no longer a release unit, but
   **0.1.1 is still live and undeprecated on npm** — run `npm deprecate "@ratel-ai/telemetry-otlp@*"`
@@ -196,7 +234,9 @@ payload without applying. Run the E2E locally per `e2e/README.md`.
   it needs a token + 2FA, and OIDC Trusted Publishing does not cover `npm deprecate`.
 - A `release` GitHub Environment exists whose **deployment tag policy allows the unit
   prefixes** — `core-v*`, `sdk-ts-v*`, `sdk-py-v*`, `telemetry-core-v*`, `telemetry-ts-v*`,
-  `telemetry-py-v*`, `mastra-v*`, `vercel-ai-sdk-v*`, `rankers-ts-v*`, `rankers-py-v*`
+  `telemetry-py-v*`, `mastra-v*`, `vercel-ai-sdk-v*`, `rankers-ts-v*`, `rankers-py-v*`, `cli-v*`,
+  `eve-v*`, `openai-agents-ts-v*`, `langgraph-ts-v*`, `claude-agent-sdk-ts-v*`,
+  `pydantic-ai-py-v*`, `openai-agents-py-v*`, `langgraph-py-v*`, `claude-agent-sdk-py-v*`
   — in `ratel-ai/ratel-sdk` (environments do not move with the code). Keep the environment *name* `release`
   unchanged (it's what binds the Trusted Publishers); only its tag policy lists the prefixes.
   A tag not matched by the policy hangs the publish job at the deploy gate. The vestigial
@@ -209,18 +249,21 @@ other. Adapter `@ratel-ai/sdk` peers are rewritten to the
 [ADR-0020](docs/adr/0020-adapter-sdk-peer-floor.md) floor range, which does not name the
 in-repo SDK version. Telemetry `workspace:^` is still rewritten to `^X.Y.Z` of the workspace
 telemetry manifest, so a tag cut before `telemetry-ts` ships an immutable version pointing at
-a version that is not on the registry:
+a version that is not on the registry. The `cli` dependency on `@ratel-ai/sdk` is rewritten to
+`^X.Y.Z` of the workspace SDK manifest in the same way:
 
 ```
-telemetry-ts  →  sdk-ts  →  vercel-ai-sdk, mastra
-telemetry-py  →  sdk-py
+telemetry-ts  →  sdk-ts  →  vercel-ai-sdk, mastra, eve, openai-agents-ts, langgraph-ts,
+                            claude-agent-sdk-ts, cli
+telemetry-py  →  sdk-py  →  pydantic-ai-py, openai-agents-py, langgraph-py, claude-agent-sdk-py
 telemetry-core, core                                   (independent)
 ```
 
 Wait for each publish to land on its registry before tagging the next. `publish-sdk-ts`
 verifies its telemetry pin resolves on npm; `publish-mastra` and `publish-vercel-ai-sdk`
 verify their **telemetry** pin (the SDK peer is the ADR-0020 floor range and no longer names
-the in-repo SDK version). Nothing else catches a missing telemetry: the preflight
+the in-repo SDK version); `publish-ts-adapter` pins the same floor range;
+`publish-py-adapter` verifies that the package's `ratel-ai` range resolves on PyPI; `publish-cli` verifies its **SDK** pin. Nothing else catches a missing telemetry: the preflight
 `npm publish --dry-run` packs locally without contacting the registry, `tag-version-check`
 only inspects the tagged unit, and `verify-install` runs after an immutable publish.
 
@@ -237,6 +280,24 @@ this is a manual post-publish step (ADR-0020).
 On PyPI the constraint is stricter. `ratel-ai` floors `ratel-ai-telemetry>=0.1.3`, and under
 PEP 440 `>=0.1.3` does **not** admit `0.1.3rc1`, even with `--pre`. An RC of `sdk-py`
 therefore needs telemetry-py at **GA**, not at an RC.
+
+### Release order of the serve(agent) work
+
+The adapters' `serve`, `withRatel` and `fake` use `@ratel-ai/sdk/tools` and `ratel_ai.tools`,
+which first ship in `@ratel-ai/sdk` and `ratel-ai` **0.16.0**. Every adapter requires that
+version: the TS adapters through `SDK_ADAPTER_PEER_FLOOR` (`>=0.16.0 <1.0.0` at publish), the
+Python adapters through `ratel-ai>=0.16.0` in their `pyproject.toml`.
+`pin-adapter-sdk-peer.test.mjs` checks that the two floors agree. Release in this order, and
+wait for each publication to be on its registry before the next tag:
+
+1. **The SDKs:** `sdk-ts` and `sdk-py` at 0.16.0 (with `telemetry-ts` / `telemetry-py` first,
+   if their pins moved).
+2. **The adapters:** `vercel-ai-sdk`, `mastra`, `eve`, `openai-agents-ts`, `langgraph-ts`,
+   `claude-agent-sdk-ts` on npm, and `pydantic-ai-py`, `openai-agents-py`, `langgraph-py`,
+   `claude-agent-sdk-py` on PyPI. The eight new names need their
+   [first publication](#first-publication-of-the-serveagent-adapters) first.
+3. **The CLI:** `cli` at 0.4.0. Its `ratel init` writes entries that import the adapters, so
+   it goes last.
 
 ### Per-release flow (one unit at a time)
 
@@ -257,6 +318,7 @@ therefore needs telemetry-py at **GA**, not at an RC.
    - `rankers-ts` → `src/rankers/ts/package.json` **and** each `src/rankers/ts/npm/<triple>/package.json`
      **and** `src/rankers/ts/native/Cargo.toml` (all lockstep).
    - `rankers-py` → `src/rankers/python/pyproject.toml` (PEP 440) **and** `src/rankers/python/native/Cargo.toml`.
+   - `cli` → `src/cli/ts/package.json`.
      The three telemetry units and the adapters version independently; bump only the unit(s)
      you are releasing.
 3. **Update the CHANGELOG:** run the `/changelog` skill (`.claude/skills/changelog/`) for
@@ -308,6 +370,48 @@ therefore needs telemetry-py at **GA**, not at an RC.
   `--use-napi-cross`: the dense/hybrid ML dependencies (candle's `esaxx-rs` C++, `ring`) do not
   zig-cross-compile. Don't switch to cross-compilation, QEMU, or `cross` without verifying
   those two build and the resulting glibc requirement.
+
+## First publication of the serve(agent) adapters
+
+None of the eight names exists on its registry. Each needs one person step before its first tag;
+after it, every release goes through `release.yml`. The Trusted Publisher of each one names the
+same three things as every other unit: repository **`ratel-ai/ratel-sdk`**, workflow
+**`release.yml`**, environment **`release`**. Do not rename the workflow file or the environment:
+both bind the publishers.
+
+| Package | Registry | Unit (tag) | Job of `release.yml` | First publication |
+|---|---|---|---|---|
+| `@ratel-ai/eve` | npm | `eve` (`eve-v*`) | `publish-ts-adapter` | `scripts/publish-rc.sh --unit eve`, then the Trusted Publisher |
+| `@ratel-ai/openai-agents` | npm | `openai-agents-ts` (`openai-agents-ts-v*`) | `publish-ts-adapter` | `scripts/publish-rc.sh --unit openai-agents-ts`, then the Trusted Publisher |
+| `@ratel-ai/langgraph` | npm | `langgraph-ts` (`langgraph-ts-v*`) | `publish-ts-adapter` | `scripts/publish-rc.sh --unit langgraph-ts`, then the Trusted Publisher |
+| `@ratel-ai/claude-agent-sdk` | npm | `claude-agent-sdk-ts` (`claude-agent-sdk-ts-v*`) | `publish-ts-adapter` | `scripts/publish-rc.sh --unit claude-agent-sdk-ts`, then the Trusted Publisher |
+| `ratel-ai-pydantic-ai` | PyPI | `pydantic-ai-py` (`pydantic-ai-py-v*`) | `publish-py-adapter` | a pending publisher, then the tag |
+| `ratel-ai-openai-agents` | PyPI | `openai-agents-py` (`openai-agents-py-v*`) | `publish-py-adapter` | a pending publisher, then the tag |
+| `ratel-ai-langgraph` | PyPI | `langgraph-py` (`langgraph-py-v*`) | `publish-py-adapter` | a pending publisher, then the tag |
+| `ratel-ai-claude-agent-sdk` | PyPI | `claude-agent-sdk-py` (`claude-agent-sdk-py-v*`) | `publish-py-adapter` | a pending publisher, then the tag |
+
+Checklist, per package (a person does each step; an agent never tags or publishes):
+
+- [ ] **Admin of `ratel-ai/ratel-sdk`:** the deployment tag policy of the environment `release`
+  allows the unit's tag prefix (the list above).
+- [ ] **npm, once per name** (a Trusted Publisher can only be set on a package that exists):
+  1. after the SDK of the release order is on npm, run
+     `scripts/publish-rc.sh --unit <unit> --tag rc` from a laptop logged in to npm (`npm login`,
+     2FA) as a member of the `@ratel-ai` org. It builds, pins the SDK peer and publishes the
+     packed tarball without provenance, as every bootstrap does;
+  2. on npmjs.com, package settings → Trusted Publisher → GitHub Actions: organization
+     `ratel-ai`, repository `ratel-sdk`, workflow `release.yml`, environment `release`;
+  3. bump the version (`-rc.N+1`), tag `<unit>-v…` and push it: `publish-ts-adapter` publishes
+     with provenance, which proves the trust.
+- [ ] **PyPI, once per project** (no bootstrap upload is needed):
+  1. on pypi.org, Account → Publishing → *Add a new pending publisher* → GitHub: PyPI project
+     name (the package above), owner `ratel-ai`, repository `ratel-sdk`, workflow `release.yml`,
+     environment `release`;
+  2. after `sdk-py` of the release order is on PyPI, tag `<unit>-v…` and push it:
+     `publish-py-adapter` makes the first upload, and the pending publisher becomes the
+     project's Trusted Publisher.
+- [ ] **After the first GA** of an npm adapter: move its `rc` dist-tag onto the GA version
+  (`npm dist-tag add <name>@<ga> rc`), as for the other adapters.
 
 ## First-time bootstrap
 

@@ -19,6 +19,8 @@
 //   srcPaths         git pathspecs that make the unit "releasable" when they
 //                    carry commits since its last tag (releasable.mjs).
 //   changelog        git-cliff scope: { name, includePaths } (draft.sh).
+//   registry         (serve(agent) adapters) "npm" or "pypi": which generic publish job
+//                    of release.yml takes the unit (ADAPTER_UNITS below).
 
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -134,6 +136,91 @@ export const UNITS = {
       includePaths: ["src/adapters/ts-mastra/**"],
     },
   },
+  // The serve(agent) adapters (ADR 0019 of ratel-ai/ratel). TS ones are npm-only and
+  // published by the one `publish-ts-adapter` job of release.yml; Python ones are
+  // pure-Python (hatchling) and published by `publish-py-adapter` over PyPI Trusted
+  // Publishing. Each ships on its own tag prefix. Where a framework has both, the
+  // unit id names the language (`-ts`, `-py`), as sdk-ts / sdk-py do.
+  "eve": {
+    tagPrefix: "eve-v",
+    label: "@ratel-ai/eve → npm",
+    registry: "npm",
+    versionManifest: { path: "src/adapters/ts-eve/package.json", kind: "json" },
+    manifests: [{ path: "src/adapters/ts-eve/package.json", kind: "json" }],
+    changelogs: ["src/adapters/ts-eve/CHANGELOG.md"],
+    srcPaths: ["src/adapters/ts-eve"],
+    changelog: { name: "@ratel-ai/eve", includePaths: ["src/adapters/ts-eve/**"] },
+  },
+  "openai-agents-ts": {
+    tagPrefix: "openai-agents-ts-v",
+    label: "@ratel-ai/openai-agents → npm",
+    registry: "npm",
+    versionManifest: { path: "src/adapters/ts-openai-agents/package.json", kind: "json" },
+    manifests: [{ path: "src/adapters/ts-openai-agents/package.json", kind: "json" }],
+    changelogs: ["src/adapters/ts-openai-agents/CHANGELOG.md"],
+    srcPaths: ["src/adapters/ts-openai-agents"],
+    changelog: { name: "@ratel-ai/openai-agents", includePaths: ["src/adapters/ts-openai-agents/**"] },
+  },
+  "langgraph-ts": {
+    tagPrefix: "langgraph-ts-v",
+    label: "@ratel-ai/langgraph → npm",
+    registry: "npm",
+    versionManifest: { path: "src/adapters/ts-langgraph/package.json", kind: "json" },
+    manifests: [{ path: "src/adapters/ts-langgraph/package.json", kind: "json" }],
+    changelogs: ["src/adapters/ts-langgraph/CHANGELOG.md"],
+    srcPaths: ["src/adapters/ts-langgraph"],
+    changelog: { name: "@ratel-ai/langgraph", includePaths: ["src/adapters/ts-langgraph/**"] },
+  },
+  "claude-agent-sdk-ts": {
+    tagPrefix: "claude-agent-sdk-ts-v",
+    label: "@ratel-ai/claude-agent-sdk → npm",
+    registry: "npm",
+    versionManifest: { path: "src/adapters/ts-claude-agent-sdk/package.json", kind: "json" },
+    manifests: [{ path: "src/adapters/ts-claude-agent-sdk/package.json", kind: "json" }],
+    changelogs: ["src/adapters/ts-claude-agent-sdk/CHANGELOG.md"],
+    srcPaths: ["src/adapters/ts-claude-agent-sdk"],
+    changelog: { name: "@ratel-ai/claude-agent-sdk", includePaths: ["src/adapters/ts-claude-agent-sdk/**"] },
+  },
+  "pydantic-ai-py": {
+    tagPrefix: "pydantic-ai-py-v",
+    label: "ratel-ai-pydantic-ai → PyPI",
+    registry: "pypi",
+    versionManifest: { path: "src/adapters/py-pydantic-ai/pyproject.toml", kind: "toml", pep440: true },
+    manifests: [{ path: "src/adapters/py-pydantic-ai/pyproject.toml", kind: "toml", pep440: true }],
+    changelogs: ["src/adapters/py-pydantic-ai/CHANGELOG.md"],
+    srcPaths: ["src/adapters/py-pydantic-ai"],
+    changelog: { name: "ratel-ai-pydantic-ai", includePaths: ["src/adapters/py-pydantic-ai/**"] },
+  },
+  "openai-agents-py": {
+    tagPrefix: "openai-agents-py-v",
+    label: "ratel-ai-openai-agents → PyPI",
+    registry: "pypi",
+    versionManifest: { path: "src/adapters/py-openai-agents/pyproject.toml", kind: "toml", pep440: true },
+    manifests: [{ path: "src/adapters/py-openai-agents/pyproject.toml", kind: "toml", pep440: true }],
+    changelogs: ["src/adapters/py-openai-agents/CHANGELOG.md"],
+    srcPaths: ["src/adapters/py-openai-agents"],
+    changelog: { name: "ratel-ai-openai-agents", includePaths: ["src/adapters/py-openai-agents/**"] },
+  },
+  "langgraph-py": {
+    tagPrefix: "langgraph-py-v",
+    label: "ratel-ai-langgraph → PyPI",
+    registry: "pypi",
+    versionManifest: { path: "src/adapters/py-langgraph/pyproject.toml", kind: "toml", pep440: true },
+    manifests: [{ path: "src/adapters/py-langgraph/pyproject.toml", kind: "toml", pep440: true }],
+    changelogs: ["src/adapters/py-langgraph/CHANGELOG.md"],
+    srcPaths: ["src/adapters/py-langgraph"],
+    changelog: { name: "ratel-ai-langgraph", includePaths: ["src/adapters/py-langgraph/**"] },
+  },
+  "claude-agent-sdk-py": {
+    tagPrefix: "claude-agent-sdk-py-v",
+    label: "ratel-ai-claude-agent-sdk → PyPI",
+    registry: "pypi",
+    versionManifest: { path: "src/adapters/py-claude-agent-sdk/pyproject.toml", kind: "toml", pep440: true },
+    manifests: [{ path: "src/adapters/py-claude-agent-sdk/pyproject.toml", kind: "toml", pep440: true }],
+    changelogs: ["src/adapters/py-claude-agent-sdk/CHANGELOG.md"],
+    srcPaths: ["src/adapters/py-claude-agent-sdk"],
+    changelog: { name: "ratel-ai-claude-agent-sdk", includePaths: ["src/adapters/py-claude-agent-sdk/**"] },
+  },
   // The rankers plugin (ADR-0028): vendor rankers bound from the internal
   // ratel-ai-rankers crate (src/rankers/core, publish = false). One unit per
   // registry, each peering on its SDK by range, so a new vendor ships without
@@ -186,11 +273,27 @@ export const UNITS = {
 
 export const UNIT_IDS = Object.keys(UNITS);
 
-// Floor of the published `@ratel-ai/sdk` peer on both adapters. Source manifests
+// The serve(agent) adapter units per registry: release.yml's `publish-ts-adapter` and
+// `publish-py-adapter` jobs take exactly these (release-units.test.mjs checks the lists
+// in release.yml against them).
+export const ADAPTER_UNITS = {
+  npm: UNIT_IDS.filter((id) => UNITS[id].registry === "npm"),
+  pypi: UNIT_IDS.filter((id) => UNITS[id].registry === "pypi"),
+};
+
+// The package directory of a unit: the folder of its version manifest.
+export function dirOf(unit) {
+  const spec = UNITS[unit];
+  if (!spec) throw new Error(`unknown unit: ${unit}`);
+  return spec.versionManifest.path.replace(/\/[^/]+$/, "");
+}
+
+// Floor of the published `@ratel-ai/sdk` peer on every TS adapter. Source manifests
 // stay `workspace:^`; pin-adapter-sdk-peer.mjs rewrites this range at publish.
 // Never lower it; bump it to the SDK the adapters are built against when cutting
-// an adapter release (ADR-0020).
-export const SDK_ADAPTER_PEER_FLOOR = "0.11.0";
+// an adapter release (ADR-0020). 0.16.0 is the first SDK with @ratel-ai/sdk/tools,
+// the core of every adapter's serve(agent), withRatel and fake.
+export const SDK_ADAPTER_PEER_FLOOR = "0.16.0";
 export const SDK_ADAPTER_PEER_RANGE = `>=${SDK_ADAPTER_PEER_FLOOR} <1.0.0`;
 
 // Accepted release version: semver with an optional `-rc.N` pre-release.
@@ -234,6 +337,7 @@ export function isMainModule(importMetaUrl) {
 //   node scripts/release-units.mjs --list
 //   node scripts/release-units.mjs --changelog-map [unit]
 //   node scripts/release-units.mjs --tag-prefix <unit>
+//   node scripts/release-units.mjs --dir <unit>
 function main(argv) {
   const [cmd, arg] = argv.slice(2);
   switch (cmd) {
@@ -263,6 +367,15 @@ function main(argv) {
       process.stdout.write(`${u.tagPrefix}\n`);
       return;
     }
+    case "--dir": {
+      try {
+        process.stdout.write(`${dirOf(arg)}\n`);
+      } catch (e) {
+        process.stderr.write(`${e.message}\n`);
+        process.exit(2);
+      }
+      return;
+    }
     case "--version": {
       try {
         process.stdout.write(`${versionOf(arg)}\n`);
@@ -274,7 +387,7 @@ function main(argv) {
     }
     default:
       process.stderr.write(
-        "usage: release-units.mjs --list | --changelog-map [unit] | --tag-prefix <unit> | --version <unit>\n",
+        "usage: release-units.mjs --list | --changelog-map [unit] | --tag-prefix <unit> | --dir <unit> | --version <unit>\n",
       );
       process.exit(2);
   }

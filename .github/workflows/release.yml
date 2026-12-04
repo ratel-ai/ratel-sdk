@@ -17,6 +17,15 @@ name: Release
 #   vercel-ai-sdk-v* -> @ratel-ai/vercel-ai-sdk on npm (framework adapter, peers the SDK)
 #   rankers-ts-v* -> @ratel-ai/rankers-plugin loader + 5 platform packages (peers the SDK; ADR-0028)
 #   rankers-py-v* -> ratel-ai-rankers-plugin on PyPI (depends on ratel-ai by range; ADR-0028)
+#   cli-v* -> @ratel-ai/cli on npm (the `ratel` CLI, depends on the SDK)
+#   eve-v*, openai-agents-ts-v*, langgraph-ts-v*, claude-agent-sdk-ts-v*
+#     -> @ratel-ai/eve, @ratel-ai/openai-agents, @ratel-ai/langgraph,
+#        @ratel-ai/claude-agent-sdk on npm (serve(agent) adapters, peer the SDK;
+#        one job: publish-ts-adapter)
+#   pydantic-ai-py-v*, openai-agents-py-v*, langgraph-py-v*, claude-agent-sdk-py-v*
+#     -> ratel-ai-pydantic-ai, ratel-ai-openai-agents, ratel-ai-langgraph,
+#        ratel-ai-claude-agent-sdk on PyPI (serve(agent) adapters, depend on
+#        ratel-ai by range; one job: publish-py-adapter)
 
 on:
   push:
@@ -31,6 +40,15 @@ on:
       - 'vercel-ai-sdk-v*'
       - 'rankers-ts-v*'
       - 'rankers-py-v*'
+      - 'cli-v*'
+      - 'eve-v*'
+      - 'openai-agents-ts-v*'
+      - 'langgraph-ts-v*'
+      - 'claude-agent-sdk-ts-v*'
+      - 'pydantic-ai-py-v*'
+      - 'openai-agents-py-v*'
+      - 'langgraph-py-v*'
+      - 'claude-agent-sdk-py-v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -749,6 +767,143 @@ jobs:
             (cd src/adapters/ts-vercel-ai-sdk && npm publish --provenance --access public --tag "$DIST_TAG" $DRY_RUN)
           fi
 
+  # The serve(agent) adapters on npm (ADR 0019 of ratel-ai/ratel): one job for every
+  # unit of ADAPTER_UNITS.npm in scripts/release-units.mjs (release-units.test.mjs checks
+  # this list). The shape of publish-mastra: OIDC Trusted Publishing with provenance, no
+  # token. A new package name must exist on npm before its Trusted Publisher can be set,
+  # so the first publication of each one is a person step (RELEASING.md).
+  publish-ts-adapter:
+    name: Publish a serve(agent) adapter to npm
+    needs: [tag-version-check]
+    if: contains(fromJSON('["eve","openai-agents-ts","langgraph-ts","claude-agent-sdk-ts"]'), needs.tag-version-check.outputs.unit)
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      UNIT: ${{ needs.tag-version-check.outputs.unit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+      - name: Verify npm CLI version
+        shell: bash
+        run: |
+          set -e
+          # Trusted Publishers requires npm CLI 11.5.1+
+          node -e "const v = require('child_process').execSync('npm --version').toString().trim(); const [maj, min, patch] = v.split('.').map(Number); if (maj < 11 || (maj === 11 && (min < 5 || (min === 5 && patch < 1)))) { console.error('npm CLI ' + v + ' < 11.5.1 (required for Trusted Publishers)'); process.exit(1); } console.log('npm ' + v + ' OK');"
+      - name: Resolve the package
+        id: pkg
+        shell: bash
+        run: |
+          set -e
+          dir=$(node scripts/release-units.mjs --dir "$UNIT")
+          name=$(node -p "require('./$dir/package.json').name")
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "$UNIT -> $name ($dir)"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      # The `...` build closure pulls @ratel-ai/sdk, whose build compiles the native
+      # ML crate — set up cargo + a warm cache so the release isn't cold-compiling.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/sdk/ts/native
+      - name: Build TS
+        run: pnpm --filter "${{ steps.pkg.outputs.name }}..." run build
+      # npm keeps `workspace:` specifiers verbatim: pin the @ratel-ai/sdk peer and dev
+      # deps to the ADR-0020 floor range (ephemeral CI edit; not committed), and fail
+      # on any other `workspace:` specifier.
+      - name: Pin the @ratel-ai/sdk peer for publish
+        shell: bash
+        run: |
+          set -e
+          node scripts/pin-adapter-sdk-peer.mjs "./${{ steps.pkg.outputs.dir }}/package.json" --no-workspace
+          echo "pinned @ratel-ai/sdk -> $(node -p "require('./${{ steps.pkg.outputs.dir }}/package.json').peerDependencies['@ratel-ai/sdk']")"
+      - name: Preflight — dry-run npm publish
+        shell: bash
+        env:
+          DIST_TAG: ${{ needs.tag-version-check.outputs.dist_tag }}
+        run: (cd "${{ steps.pkg.outputs.dir }}" && npm publish --access public --tag "$DIST_TAG" --dry-run)
+      - name: Publish
+        shell: bash
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          DIST_TAG: ${{ needs.tag-version-check.outputs.dist_tag }}
+          DIR: ${{ steps.pkg.outputs.dir }}
+        run: |
+          set -e
+          name=$(node -p "require('./$DIR/package.json').name")
+          ver=$(node -p "require('./$DIR/package.json').version")
+          # Idempotent: skip if this exact name@version is already live (npm is immutable).
+          if [ -z "$DRY_RUN" ] && [ "$(npm view "$name@$ver" version 2>/dev/null)" = "$ver" ]; then
+            echo "::notice::$name@$ver already published — skipping"
+          else
+            (cd "$DIR" && npm publish --provenance --access public --tag "$DIST_TAG" $DRY_RUN)
+          fi
+
+  # The serve(agent) adapters on PyPI: one job for every unit of ADAPTER_UNITS.pypi in
+  # scripts/release-units.mjs. Pure-Python (hatchling): one py3-none-any wheel + sdist,
+  # like publish-telemetry-py. Trusted Publishing (OIDC), no token. Each PyPI project
+  # needs a (pending) Trusted Publisher before its first upload (RELEASING.md).
+  publish-py-adapter:
+    name: Publish a serve(agent) adapter to PyPI
+    needs: [tag-version-check]
+    if: contains(fromJSON('["pydantic-ai-py","openai-agents-py","langgraph-py","claude-agent-sdk-py"]'), needs.tag-version-check.outputs.unit)
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      UNIT: ${{ needs.tag-version-check.outputs.unit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build wheel + sdist
+        shell: bash
+        run: |
+          set -e
+          dir=$(node scripts/release-units.mjs --dir "$UNIT")
+          python -m pip install --upgrade build 'packaging>=24.2' twine
+          # `[tool.uv.sources]` is uv-only: the built metadata keeps the
+          # `ratel-ai>=…` range of `project.dependencies`.
+          python -m build --outdir "$PWD/dist" "$dir"
+      - name: Validate packaging (metadata + README rendering)
+        run: twine check dist/*
+      # The ratel-ai range must resolve on PyPI, because nothing else checks it before
+      # an immutable upload. Release sdk-py before the Python adapters.
+      - name: Check that the ratel-ai floor is on PyPI
+        shell: bash
+        run: |
+          set -e
+          dir=$(node scripts/release-units.mjs --dir "$UNIT")
+          req=$(python -c "import sys, tomllib; deps = tomllib.load(open(sys.argv[1], 'rb'))['project']['dependencies']; print(next(d for d in deps if d.replace(' ', '').startswith('ratel-ai>') or d.replace(' ', '').startswith('ratel-ai=')))" "$dir/pyproject.toml")
+          python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/floor" "$req" \
+            || { echo "::error::$req is not on PyPI — publish sdk-py before $UNIT"; exit 1; }
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
+        # Dry runs upload nothing; gate on the workflow_dispatch flag.
+        if: ${{ !inputs.dry_run }}
+
   # The rankers plugin (ADR-0028): vendor rankers from the internal
   # ratel-ai-rankers crate, bound for npm (rankers-ts) and PyPI (rankers-py).
   # Same shape as sdk-ts / sdk-py, but with no ML deps.
@@ -1035,6 +1190,91 @@ jobs:
           skip-existing: true
         if: ${{ !inputs.dry_run }}
 
+  # The `ratel` CLI: pure TypeScript with a runtime dependency on @ratel-ai/sdk.
+  # Same shape as the adapter jobs: build in CI, pin the `workspace:` specifier,
+  # then publish from the package directory over OIDC.
+  publish-cli:
+    name: Publish @ratel-ai/cli to npm
+    needs: [tag-version-check]
+    if: needs.tag-version-check.outputs.unit == 'cli'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+      - name: Verify npm CLI version
+        shell: bash
+        run: |
+          set -e
+          npm --version
+          # Trusted Publishers requires npm CLI 11.5.1+
+          node -e "const v = require('child_process').execSync('npm --version').toString().trim(); const [maj, min, patch] = v.split('.').map(Number); if (maj < 11 || (maj === 11 && (min < 5 || (min === 5 && patch < 1)))) { console.error('npm CLI ' + v + ' < 11.5.1 (required for Trusted Publishers)'); process.exit(1); } console.log('npm ' + v + ' OK');"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      # The `...` build closure pulls @ratel-ai/sdk, whose build compiles the native
+      # ML crate — set up cargo + a warm cache so the release isn't cold-compiling.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/sdk/ts/native
+      # Build the CLI and its @ratel-ai/sdk + @ratel-ai/telemetry workspace
+      # dependencies (topo order).
+      - name: Build TS
+        run: pnpm --filter "@ratel-ai/cli..." run build
+      # npm publishes a directory's literal `workspace:^`, which no consumer can
+      # resolve. Pin the @ratel-ai/sdk runtime dependency to `^<workspace version>`,
+      # the range `pnpm pack` writes (ephemeral CI edit; not committed).
+      #
+      # Then check that the pinned range resolves on npm, because nothing else will:
+      # the preflight dry-run packs locally, tag-version-check only inspects the
+      # tagged unit, and verify-install runs after an immutable publish. A `cli-v*`
+      # tag cut before its `sdk-ts-v*` would ship a version that cannot install.
+      # Release sdk-ts first.
+      - name: Pin the @ratel-ai/sdk runtime dependency for publish
+        shell: bash
+        run: |
+          set -e
+          sdk_ver=$(node -p "require('./src/sdk/ts/package.json').version")
+          SDK_VER="$sdk_ver" node -e "const fs=require('fs'); const f='./src/cli/ts/package.json'; const p=require(f); p.dependencies['@ratel-ai/sdk']='^'+process.env.SDK_VER; fs.writeFileSync(f, JSON.stringify(p, null, 2) + '\n')"
+          echo "pinned @ratel-ai/sdk -> $(node -p "require('./src/cli/ts/package.json').dependencies['@ratel-ai/sdk']") (runtime)"
+          if grep -q '"workspace:' src/cli/ts/package.json; then
+            echo "::error::src/cli/ts/package.json still has a workspace: specifier — pin it before publish"
+            exit 1
+          fi
+          npm view "@ratel-ai/sdk@^${sdk_ver}" version >/dev/null 2>&1 \
+            || { echo "::error::@ratel-ai/sdk@^${sdk_ver} is not on npm — publish sdk-ts before cli"; exit 1; }
+      # Preflight dry-run BEFORE the real (immutable) publish, mirroring the SDK job.
+      - name: Preflight — dry-run npm publish
+        shell: bash
+        env:
+          DIST_TAG: ${{ needs.tag-version-check.outputs.dist_tag }}
+        run: (cd src/cli/ts && npm publish --access public --tag "$DIST_TAG" --dry-run)
+      - name: Publish
+        shell: bash
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          DIST_TAG: ${{ needs.tag-version-check.outputs.dist_tag }}
+        run: |
+          set -e
+          name=$(node -p "require('./src/cli/ts/package.json').name")
+          ver=$(node -p "require('./src/cli/ts/package.json').version")
+          # Idempotent: skip if this exact name@version is already live (npm is immutable).
+          if [ -z "$DRY_RUN" ] && [ "$(npm view "$name@$ver" version 2>/dev/null)" = "$ver" ]; then
+            echo "::notice::$name@$ver already published — skipping"
+          else
+            (cd src/cli/ts && npm publish --provenance --access public --tag "$DIST_TAG" $DRY_RUN)
+          fi
+
   github-release:
     name: GitHub Release
     needs:
@@ -1049,6 +1289,9 @@ jobs:
       - publish-vercel-ai-sdk
       - publish-rankers-ts
       - publish-rankers-py
+      - publish-cli
+      - publish-ts-adapter
+      - publish-py-adapter
     # Exactly one unit's publish job runs; the rest are skipped. Run when the tag
     # was pushed and that one job succeeded. Every unit is single-registry now, so
     # any one publish job succeeding is enough.
@@ -1064,7 +1307,10 @@ jobs:
               || needs.publish-mastra.result == 'success'
               || needs.publish-vercel-ai-sdk.result == 'success'
               || needs.publish-rankers-ts.result == 'success'
-              || needs.publish-rankers-py.result == 'success') }}
+              || needs.publish-rankers-py.result == 'success'
+              || needs.publish-cli.result == 'success'
+              || needs.publish-ts-adapter.result == 'success'
+              || needs.publish-py-adapter.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

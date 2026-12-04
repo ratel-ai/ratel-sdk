@@ -6,12 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+This is the first release of the `ratel` CLI from `ratel-ai/ratel-sdk`. It is a breaking release: it replaces the tool that had this package name before.
+
+### Breaking changes
+
+- **From 0.4.0, `@ratel-ai/cli` is the Ratel sandbox and evals CLI** (`ratel init`, `ratel doctor`, `ratel push`, `ratel run`, `ratel eval`, `ratel guide`). The earlier versions (0.2.0 and lower, 0.3.0-rc.1 and 0.3.0-rc.2) were the MCP gateway CLI from the repository `ratel-ai/ratel`, and they are deprecated on npm. The commands of that tool are not in this package, and the bin name `ratel` is the same. If you use the MCP gateway CLI, pin `@ratel-ai/cli@0.2.0`. There is no 0.3.0.
+- **Node.js 22 or later is necessary** (`engines.node` is `>=22.0.0`).
+
 ### Added
 
-- `ratel doctor [-f ratel.yaml] [--no-run] [--platform os/arch] [--json]`: checks a sandbox before a push. Its `run` check starts the image with the secrets of `ratel.yaml` unset, runs `input.example` with every tool simulated, and fails on a failed run, a `no_fake` call, a `live` call, or a tool of `ratel.yaml` that the run neither declares nor calls.
+- `ratel init [folder | -f ratel.yaml] [--ci] [--force] [--print-prompt] [--json]`: read the agent in the folder and write `ratel.yaml`, a Dockerfile and the eval entry: `ratel-eve` and `ratel.fakes.json` for eve, `ratel.serve.ts` with `serve(agent, { fakes })` of the framework's adapter for the Vercel AI SDK, Mastra, OpenAI Agents and LangGraph, and a command-mode setup for Python. Every tool it finds starts `simulated`, and it lists secret names only, never values. Files that exist are kept unless `--force`.
 - `ratel init` writes `.claude/skills/ratel-lift/SKILL.md` from the lift skill of the Ratel of `RATEL_BASE_URL` (`GET /evals/setup-guide?skill=ratel-lift`), with the same keep and `--force` rules as its other files. Without `RATEL_API_KEY`, or from a Ratel without the skill, it says why in the next steps.
+- `ratel doctor [-f ratel.yaml] [--no-run] [--platform os/arch] [--json]`: check a sandbox before a push: `ratel.yaml` against its schema, the Dockerfile or `image.ref`, `EXPOSE` against `run.port`, `.env` files in the build context, secrets set in the Dockerfile, tools with no fake, and the agent's tracer. Unless `--no-run`, its `run` check builds and starts the image with the secrets of `ratel.yaml` unset, runs `input.example` with every tool `simulated`, and fails on a failed run, a `no_fake` call, a `live` call, or a tool of `ratel.yaml` that the run neither declares nor calls. It prints secret names only.
+- `ratel guide evals [--json]`: print the evals setup guide of the Ratel of `RATEL_BASE_URL` (`GET /api/v1/evals/setup-guide`, the same text as the MCP tool `evals_setup_guide`). A server without the route exits 3 with a link to the docs.
 - Each request to Ratel (`push`, `run`, `eval`) sends `User-Agent: ratel-cli/<version> node/<major>`. An upload to a storage host does not carry it.
-- `ratel init --ci [-f ratel.yaml] [--force] [--print-prompt]`: write `.github/workflows/ratel.yml` from `templates/ratel.yml` (a `push` job with `ratel push --ci` on each pull request and push to main, which skips fork and Dependabot pull requests, and an `evals` job with `ratel eval run --compare-baseline` on main, on the version that the commit pushed), or print `templates/setup-prompt.md` for a coding agent. It does not replace an existing workflow without `--force`. The templates ship in the package.
+- `ratel init --ci`: also write `.github/workflows/ratel.yml` from `templates/ratel.yml` (a `push` job with `ratel push --ci` on each pull request and push to main, which skips fork and Dependabot pull requests, and an `evals` job with `ratel eval run --compare-baseline` on main, on the version that the commit pushed), or print `templates/setup-prompt.md` for a coding agent. It does not replace an existing workflow without `--force`. The templates ship in the package.
 - `ratel push`: validate `ratel.yaml`, build (or take) the Docker image of an agent, upload it to Ratel as a gzip tarball with the parsed `ratel.yaml`, and wait for the smoke check of the version.
 - `ratel run --local`: start the image with local Docker and send one request per the run contract `protocol/sandbox/v1` (HTTP mode or command mode). A contract error prints the container logs and the exact error.
 - `ratel run`: run the newest ready version of the agent on Ratel and print the output.
@@ -20,7 +31,4 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `ratel eval run --dataset <name|id>`: the cases of a dataset in place of the cases of each eval, for this run only.
 - `ratel eval run --param name=a,b`: a value with commas is a list, sent as `matrix`. Each combination is a variant of the run. More than 12 combinations exit with 3 before any call. The text prints the score of the run and one line for each variant.
 - `ratel eval run --compare-baseline` compares each run with the baseline of its eval, and checks the baseline of each eval (`GET /evals/baseline?eval=<evalId>`) before it starts a run.
-
-### Fixed
-
-- `ratel eval run --version <id>` of one sandbox no longer applies to an eval of another sandbox: that eval runs on its own sandbox (Ratel decides), and the command prints the `note` of Ratel. It is not a refusal.
+- `ratel eval run --version <id>` of one sandbox does not apply to an eval of another sandbox: that eval runs on its own sandbox (Ratel decides), and the command prints the `note` of Ratel. It is not a refusal.

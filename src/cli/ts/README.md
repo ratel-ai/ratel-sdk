@@ -12,6 +12,10 @@ ratel push                                                       # send the imag
 ratel run --input '{"message":"Where is order 42?"}'            # run it on Ratel
 ```
 
+This CLI is `@ratel-ai/cli` from version 0.4.0. The versions 0.2.0 and lower (and `0.3.0-rc.1`,
+`0.3.0-rc.2`) are another tool, the MCP gateway CLI, with the same bin name `ratel`; they are
+deprecated. To keep that tool, install `@ratel-ai/cli@0.2.0`. The CLI needs Node.js 22 or later.
+
 You need Docker for `ratel push` and `ratel run --local`. You need a project key of Ratel for
 `ratel push` and `ratel run`.
 
