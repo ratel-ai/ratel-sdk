@@ -5,7 +5,6 @@ import type {
   HookJSONOutput,
 } from "@anthropic-ai/claude-agent-sdk";
 import { currentRun, ToolCallError, tool } from "@ratel-ai/sdk/serve";
-import { isHookedTool } from "./adapter.js";
 
 /**
  * The built-in tools that act only inside the agent (its plan, its to-do list, its subagents, the
@@ -30,6 +29,13 @@ export const INTERNAL_TOOLS: readonly string[] = [
 export interface RatelHooksOptions {
   /** The tools that always go ahead in a run, unrecorded. Default: {@link INTERNAL_TOOLS}. */
   internal?: readonly string[];
+  /**
+   * The tools of in-process MCP servers that answer their own modes (wrapped with
+   * `ratelTools(tools, claudeAgentSdk())`), by the name the model sees:
+   * `mcp__<server key>__<tool>`. The hook leaves them to their handlers. Every other MCP tool is
+   * live only when the run says so. `serve()` and `withRatel()` set it from their own servers.
+   */
+  inProcess?: Iterable<string>;
 }
 
 /** The hooks of a `query()`: its `options.hooks`. */
@@ -52,11 +58,13 @@ const EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDe
  * run request is the name the model sees.
  *
  * The tools of the in-process MCP servers that `serve()` and `withRatel()` wrap answer their own
- * modes: the hook leaves them alone. The tools of {@link INTERNAL_TOOLS} always go ahead. Outside a
+ * modes: the hook leaves them alone, matched by server key and tool name (`options.inProcess`).
+ * A tool of another server with the same tool name still goes through the hook. The tools of {@link INTERNAL_TOOLS} always go ahead. Outside a
  * run, the hooks do nothing. `serve()` and `withRatel()` add these hooks themselves.
  */
 export function ratelHooks(hooks: Hooks = {}, options: RatelHooksOptions = {}): Hooks {
   const internal = new Set(options.internal ?? INTERNAL_TOOLS);
+  const inProcess = new Set(options.inProcess ?? []);
   // The live calls that wait for their result, by tool use id.
   const pending = new Map<
     string,
@@ -76,7 +84,7 @@ export function ratelHooks(hooks: Hooks = {}, options: RatelHooksOptions = {}): 
     const run = currentRun();
     if (!run) return {};
     const name = input.tool_name;
-    if (internal.has(name) || isInProcessHooked(name)) return {};
+    if (internal.has(name) || inProcess.has(name)) return {};
 
     const seen: { mode: "live" | "simulated" | "recorded" } = { mode: "recorded" };
     const call = tool(name, {
@@ -138,12 +146,4 @@ function deny(reason: string): HookJSONOutput {
       permissionDecisionReason: reason,
     },
   };
-}
-
-// A tool of an in-process MCP server reaches the model as `mcp__<server>__<name>`.
-function isInProcessHooked(name: string): boolean {
-  if (!name.startsWith("mcp__")) return false;
-  const rest = name.slice("mcp__".length);
-  const cut = rest.indexOf("__");
-  return cut > 0 && isHookedTool(rest.slice(cut + 2));
 }

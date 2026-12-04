@@ -28,24 +28,9 @@ export interface ClaudeAgentSdkTyping extends ToolTyping {
   readonly output: CallToolResult;
 }
 
-// The names of the tools that the adapter read in this process. The PreToolUse hook of
-// `ratelHooks()` leaves their calls to their own handlers.
-const hookedNames = new Set<string>();
-
-/** @internal Whether the adapter read a tool of this name. */
-export function isHookedTool(name: string): boolean {
-  return hookedNames.has(name);
-}
-
-/** @internal For tests: forget the hooked tool names. */
-export function forgetHookedTools(): void {
-  hookedNames.clear();
-}
-
 const adapter: ToolsAdapter<AnyTool, ClaudeAgentSdkTyping> = {
   read: (tool) => {
     if (typeof tool?.handler !== "function" || typeof tool.name !== "string") return undefined;
-    hookedNames.add(tool.name);
     return {
       name: tool.name,
       description: tool.description,

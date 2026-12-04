@@ -137,10 +137,36 @@ describe("ratelHooks", () => {
         ],
         claudeAgentSdk(),
       );
-      return fire(ratelHooks(), pre("mcp__shop__refund_order", { id: "1" }));
+      return fire(
+        ratelHooks({}, { inProcess: ["mcp__shop__refund_order"] }),
+        pre("mcp__shop__refund_order", { id: "1" }),
+      );
     }, {});
     expect(body.output).toEqual({});
     expect(body.toolCalls ?? []).toEqual([]);
+  });
+
+  it("matches in-process tools by the full name the model sees, server and tool", async () => {
+    const inProcess = ["mcp__shop__search", "mcp__my__shop__lookup"];
+    const { body } = await runOnce(async () => {
+      // Another agent of the process wraps a tool named search: it changes nothing here.
+      ratelTools([tool("search", "Search.", {}, async () => ({ content: [] }))], claudeAgentSdk());
+      const hooks = ratelHooks({}, { inProcess });
+      return [
+        await fire(hooks, pre("mcp__shop__search", {})),
+        await fire(hooks, pre("mcp__my__shop__lookup", {})),
+        await fire(hooks, pre("mcp__github__search", { q: "x" }, "tu_2")),
+      ];
+    }, {});
+    expect(body.output[0]).toEqual({});
+    expect(body.output[1]).toEqual({});
+    expect(body.output[2].hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(body.toolCalls).toEqual([
+      expect.objectContaining({
+        name: "mcp__github__search",
+        error: expect.objectContaining({ code: "not_live" }),
+      }),
+    ]);
   });
 
   it("lets the internal tools go ahead, unrecorded", async () => {

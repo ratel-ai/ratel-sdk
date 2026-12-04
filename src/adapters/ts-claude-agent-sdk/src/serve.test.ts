@@ -93,7 +93,7 @@ async function* scripted(prompt: unknown, options: Options) {
     }
     const match = /^mcp__(.+?)__(.+)$/.exec(step.tool);
     const response =
-      match?.[1] && match[2]
+      match?.[1] && match[2] && options.mcpServers?.[match[1]]?.type === "sdk"
         ? await (await connect(match[1])).callTool({ name: match[2], arguments: args })
         : step.response;
     await fire(options.hooks, { ...pre, hook_event_name: "PostToolUse", tool_response: response });
@@ -273,6 +273,27 @@ describe("serve(options, { agent, fakes })", () => {
       mode: "live",
       result: { stdout: "a.txt" },
     });
+  });
+
+  it("denies an external MCP tool whose bare name is an in-process tool's", async () => {
+    // github has a refund_order too: only shop's is in-process and faked.
+    model.steps = [
+      {
+        tool: "mcp__github__refund_order",
+        args: { order_id: "42" },
+        response: text("refunded on github"),
+      },
+    ];
+    const handle = await start(agentOptions(), { fakes: [fake(refundOrder, text("faked"))] });
+    const { body } = await post(handle, {}, { input: "Refund 42." });
+    expect(results(body)).toEqual([{ denied: "mcp__github__refund_order" }]);
+    expect(body.toolCalls).toEqual([
+      expect.objectContaining({
+        name: "mcp__github__refund_order",
+        mode: "simulated",
+        error: expect.objectContaining({ code: "not_live" }),
+      }),
+    ]);
   });
 
   it("keeps external MCP servers and the agent's own hooks", async () => {

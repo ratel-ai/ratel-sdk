@@ -106,13 +106,21 @@ function originalOf(options: Options): Options {
 // The options with the tools of each in-process MCP server wrapped, and Ratel's hooks.
 function withTools(options: Options, agent: string | undefined): Options {
   const servers: Record<string, McpServerConfig> = {};
+  // The tools that answer their own modes, by the name the model sees: mcp__<key>__<tool>.
+  const inProcess: string[] = [];
   for (const [key, server] of Object.entries(options.mcpServers ?? {})) {
-    servers[key] = server.type === "sdk" ? wrapServer(server, agent) : server;
+    if (server.type !== "sdk") {
+      servers[key] = server;
+      continue;
+    }
+    const { config, tools } = wrapServer(server, agent);
+    servers[key] = config;
+    for (const name of tools) inProcess.push(`mcp__${key}__${name}`);
   }
   return {
     ...options,
     ...(options.mcpServers ? { mcpServers: servers } : {}),
-    hooks: ratelHooks(options.hooks),
+    hooks: ratelHooks(options.hooks, { inProcess }),
   };
 }
 
@@ -135,7 +143,10 @@ interface ServerInternals {
 
 // An in-process server built again from its tools, wrapped. `createSdkMcpServer()` keeps only its
 // MCP server: the tools are read from it.
-function wrapServer(server: SdkServer, agent: string | undefined): SdkServer {
+function wrapServer(
+  server: SdkServer,
+  agent: string | undefined,
+): { config: SdkServer; tools: string[] } {
   const internals = server.instance as unknown as ServerInternals;
   const registered = internals._registeredTools;
   if (!registered || typeof registered !== "object") {
@@ -163,7 +174,7 @@ function wrapServer(server: SdkServer, agent: string | undefined): SdkServer {
     ...(instructions ? { instructions } : {}),
     tools: wrapped,
   });
-  return { ...server, instance: rebuilt.instance };
+  return { config: { ...server, instance: rebuilt.instance }, tools: tools.map((t) => t.name) };
 }
 
 // A fake of a tool object finds its tool by name: serve() wraps copies of the tools that the
