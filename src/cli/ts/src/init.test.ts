@@ -466,7 +466,7 @@ describe("ratel init", () => {
     await expect(loadConfig(join(dir, "ratel.yaml"))).resolves.toBeTruthy();
   });
 
-  it("writes a serve() entry with sandboxTools for an AI SDK agent", () => {
+  it("writes a serve(agent, { fakes }) entry for an AI SDK agent", () => {
     const dir = project({
       "package.json": JSON.stringify({
         name: "Shop Bot",
@@ -487,30 +487,33 @@ describe("ratel init", () => {
       "Dockerfile",
       ".dockerignore",
     ]);
-    expect(read(dir, "ratel.serve.ts")).toContain("sandboxTools(tools");
+    expect(read(dir, "ratel.serve.ts")).toContain(
+      'import { fake, serve } from "@ratel-ai/vercel-ai-sdk";',
+    );
+    expect(read(dir, "ratel.serve.ts")).toContain("serve(agent, {");
     expect(read(dir, "Dockerfile")).toContain('CMD ["./node_modules/.bin/tsx", "ratel.serve.ts"]');
     expect(plan.next.join("\n")).toContain("npm install @ratel-ai/sdk @ratel-ai/vercel-ai-sdk");
   });
 
   it("writes an entry with the adapter of Mastra, OpenAI Agents and LangGraph", () => {
     const cases = [
-      ["@mastra/core", "@ratel-ai/mastra/serve", "agent.generate(", "@ratel-ai/mastra"],
-      ["@openai/agents", "@ratel-ai/openai-agents/serve", "run(agent,", "@ratel-ai/openai-agents"],
+      ["@mastra/core", "{ fake, serve }", "serve(agent, {", "@ratel-ai/mastra"],
+      ["@openai/agents", "{ fake, serve }", "serve(agent, {", "@ratel-ai/openai-agents"],
       [
         "@langchain/langgraph",
-        "@ratel-ai/langgraph/serve",
-        "createReactAgent(",
+        "{ fake, serve, withRatel }",
+        "serve(createReactAgent({ llm, tools }), {",
         "@ratel-ai/langgraph",
       ],
     ] as const;
-    for (const [dep, adapter, call, pkg] of cases) {
+    for (const [dep, names, call, pkg] of cases) {
       const dir = project({
         "package.json": JSON.stringify({ name: "a", dependencies: { [dep]: "1" } }),
       });
       const plan = planInit(detectProject(dir));
       writePlan(plan);
       const entry = read(dir, "ratel.serve.ts");
-      expect(entry, dep).toContain(`import { sandboxTools } from "${adapter}";`);
+      expect(entry, dep).toContain(`import ${names} from "${pkg}";`);
       expect(entry, dep).toContain(call);
       expect(plan.next.join("\n"), dep).toContain(`npm install @ratel-ai/sdk ${pkg}`);
     }
