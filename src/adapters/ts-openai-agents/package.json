@@ -1,7 +1,7 @@
 {
   "name": "@ratel-ai/openai-agents",
   "version": "0.1.0-rc.0",
-  "description": "OpenAI Agents SDK adapter for Ratel: sandboxTools() applies the tool modes of a Ratel sandbox run (simulated, recorded, live) to the function tools of an agent.",
+  "description": "OpenAI Agents SDK adapter for Ratel: serve(agent, { fakes }), withRatel(agent) and fake(tool, fn) run an agent on Ratel's evals, with the tool modes of each run (simulated, recorded, live).",
   "private": false,
   "type": "module",
   "main": "./dist/index.js",
@@ -10,10 +10,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./serve": {
-      "types": "./dist/serve.d.ts",
-      "default": "./dist/serve.js"
     },
     "./package.json": "./package.json"
   },
@@ -35,7 +31,7 @@
   "files": ["dist", "LICENSE.md", "README.md"],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.type-tests.json",
     "lint": "biome check src",
     "test": "vitest run"
   },

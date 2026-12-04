@@ -1,6 +1,6 @@
 import type { RunRequest, ServeHandle } from "@ratel-ai/sdk/serve";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type EveClient, type ServeEveOptions, serveEve } from "./serve-eve.js";
+import { type EveClient, fake, type ServeEveOptions, serve } from "./serve-eve.js";
 import type { EveStub } from "./stubs.js";
 
 const handles: ServeHandle[] = [];
@@ -45,7 +45,7 @@ function fakeEve(turn: { events?: Event[]; reply?: string; data?: unknown; faile
 }
 
 async function start(client: EveClient, options: ServeEveOptions = {}) {
-  const handle = await serveEve({ client, port: 0, host: "127.0.0.1", ...options });
+  const handle = await serve({ client, port: 0, host: "127.0.0.1", ...options });
   handles.push(handle);
   return `http://127.0.0.1:${handle.port}`;
 }
@@ -77,7 +77,7 @@ const settled = (id: string, outcome: string, rest: Record<string, unknown> = {}
   data: { callId: id, outcome, ...rest },
 });
 
-describe("serveEve", () => {
+describe("serve (eve)", () => {
   it("runs one eve session with the stubs of the run and answers with the reply", async () => {
     const eve = fakeEve({ reply: "Here is your poster." });
     const base = await start(eve.client, { fakes: { generate_image: { url: "https://x/1.png" } } });
@@ -99,6 +99,34 @@ describe("serveEve", () => {
       },
     ]);
     expect(eve.ended).toHaveBeenCalledOnce();
+  });
+
+  it("takes the fakes of fake(name, json), as the eval entry gives them", async () => {
+    const eve = fakeEve({ reply: "ok" });
+    const base = await start(eve.client, {
+      fakes: [fake("generate_image", { url: "https://x/2.png" })],
+    });
+    await run(base, { tools: { generate_image: { mode: "simulated" } } });
+    expect(eve.created[0]?.stubs).toEqual([
+      {
+        id: "ratel:fake:generate_image",
+        tool: "generate_image",
+        outcome: { response: { url: "https://x/2.png" } },
+      },
+    ]);
+  });
+
+  it("refuses a fake that is a function: eve answers through a stub", async () => {
+    expect(() => fake("generate_image", (() => ({})) as never)).toThrow(/must be JSON/);
+    const eve = fakeEve({ reply: "ok" });
+    await expect(
+      serve({
+        client: eve.client,
+        port: 0,
+        host: "127.0.0.1",
+        fakes: [{ ...fake("generate_image", {}), fake: () => ({}) } as never],
+      }),
+    ).rejects.toThrow(/fake\(name, json\)|must be JSON/);
   });
 
   it("sends no stubs when every tool is live", async () => {

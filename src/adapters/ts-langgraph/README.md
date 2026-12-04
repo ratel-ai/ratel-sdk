@@ -2,37 +2,30 @@
 
 The [LangGraph](https://www.npmjs.com/package/@langchain/langgraph) and LangChain adapter for Ratel.
 
-## Ratel sandboxes: `sandboxTools` (`@ratel-ai/langgraph/serve`)
+## Run the agent on Ratel: `serve`, `fake`, `withRatel`
 
-Run a LangGraph agent as a Ratel sandbox, with the tool modes of each run. `sandboxTools` wraps
-each LangChain tool (`tool(fn, …)`, `DynamicStructuredTool`, a `StructuredTool` class) and keeps
-its class. The schema still checks the input first:
+`serve(graph, { fakes })` is the entry point of an agent's image for Ratel's evals. It answers Ratel's run requests (`POST /ratel/run`). The graph's tools come together in the list the code gives `bindTools` and `ToolNode` (or `createReactAgent`), so `withRatel(tools, { agent })` wraps that list, and each tool applies the run's mode:
 
-| Mode        | What answers                                                                   |
-| ----------- | ------------------------------------------------------------------------------ |
-| `simulated` | the fake of the tool. With no fake the call fails with `no_fake`               |
-| `recorded`  | the fixtures of the run with the same arguments. Other arguments fail with `no_fixture` |
-| `live`      | the tool                                                                       |
+| Mode        | What answers                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| `simulated` | the tool's fake. With none: Ratel's simulator in a Ratel sandbox, else `no_fake`         |
+| `recorded`  | the run's fixtures with the same arguments. Other arguments fail with `no_fixture`       |
+| `live`      | the tool                                                                                 |
 
 ```ts
+// ratel.entry.ts: the eval entry, the only file with fakes
 import { createReactAgent } from "@langchain/langgraph/prebuilt";
-import { serve } from "@ratel-ai/sdk/serve";
-import { sandboxTools } from "@ratel-ai/langgraph/serve";
+import { fake, serve, withRatel } from "@ratel-ai/langgraph";
+import { lookupOrder, refundOrder } from "./src/tools.js";
 
-serve(async ({ input }) => {
-  const agent = createReactAgent({
-    llm,
-    tools: sandboxTools([lookupOrder, refundOrder], {
-      fakes: { refund_order: ({ order_id }) => ({ order_id, status: "refunded" }) },
-    }),
-  });
-  const { messages } = await agent.invoke({
-    messages: [{ role: "user", content: (input as { message: string }).message }],
-  });
-  return { reply: messages.at(-1)?.content };
+const tools = withRatel([lookupOrder, refundOrder], { agent: "support" });
+await serve(createReactAgent({ llm, tools }), {
+  fakes: [fake(refundOrder, ({ order_id }) => ({ order_id, status: "refunded" }))],
 });
 ```
 
-The name of a tool in the run is its `name`. A `ToolNode` gives the model the error of a refused
-call (`no_fake`, `no_fixture`), as for any failing tool. Outside a run, the tools run as before.
-`npx @ratel-ai/cli init` writes this entry (`ratel.serve.ts`), `ratel.yaml` and the Dockerfile.
+- **`serve(graph, options)`** takes a compiled graph. Each run calls `graph.invoke({ messages })` with the run's messages; the output is the content of the last message. Options: `fakes`, `port` (default `$PORT`, else 8080), `host`.
+- **`withRatel(tools, { agent })`** wraps a list of LangChain tools (`tool(fn, …)`, `DynamicStructuredTool`, a `StructuredTool` class, tools of `@langchain/mcp-adapters`) and keeps each one's class. The schema still checks the input first. The tools go in the agent's catalog at the first call of one of them, and again when it changes. Outside a run, the tools run as before.
+- **`fake(tool, fn)`** answers a tool in mode `simulated`, typed from the tool's `schema` and what it returns. `fake("name", fn)` fakes a tool by its name.
+
+The name of a tool is its `name`. A `ToolNode` gives the model the error of a refused call (`no_fake`, `no_fixture`), as for any failing tool. The tools are wrapped once, before the run, so a run cannot change their descriptions. The package root loads no native code.

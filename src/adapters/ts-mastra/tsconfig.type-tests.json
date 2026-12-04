@@ -3,6 +3,6 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["src/mastra.type-test.ts"],
+  "include": ["src/mastra.type-test.ts", "src/serve.type-test.ts"],
   "exclude": []
 }

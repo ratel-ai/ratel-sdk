@@ -10,7 +10,6 @@ import {
   serve,
   tool,
   validateRunRequest,
-  withToolModes,
 } from "./index.js";
 
 const handles: ServeHandle[] = [];
@@ -371,55 +370,5 @@ describe("the serve subpath", () => {
     });
     await expect(import("./index.js")).resolves.toBeDefined();
     vi.doUnmock("../../native/index.cjs");
-  });
-});
-
-describe("withToolModes", () => {
-  class FrameworkTool {
-    constructor(
-      readonly id: string,
-      readonly execute: (input: { id: string }, context: { user: string }) => Promise<unknown>,
-    ) {}
-    describe() {
-      return `tool ${this.id}`;
-    }
-  }
-
-  it("keeps the class of each tool and passes the context to execute", async () => {
-    const seen: unknown[] = [];
-    const tools = {
-      refund: new FrameworkTool("refund", async (input, context) => {
-        seen.push([input, context]);
-        return { refunded: input.id };
-      }),
-    };
-    const wrapped = withToolModes(tools);
-    expect(wrapped.refund).toBeInstanceOf(FrameworkTool);
-    expect(wrapped.refund.describe()).toBe("tool refund");
-    expect(await wrapped.refund.execute({ id: "A" }, { user: "u" })).toEqual({ refunded: "A" });
-    expect(seen).toEqual([[{ id: "A" }, { user: "u" }]]);
-  });
-
-  it("answers a simulated tool from its fake inside a run, and records the call", async () => {
-    let ran = 0;
-    const tools = {
-      refund: new FrameworkTool("refund", async () => {
-        ran++;
-        return "real";
-      }),
-    };
-    const wrapped = withToolModes(tools, { fakes: { refund: ({ id }) => `fake ${id}` } });
-    const base = await start(async () => wrapped.refund.execute({ id: "B" }, { user: "u" }));
-    const { body } = await post(base, request({ tools: { refund: { mode: "simulated" } } }));
-    expect(ran).toBe(0);
-    expect(body.output).toBe("fake B");
-    expect(body.toolCalls).toEqual([
-      { name: "refund", args: { id: "B" }, mode: "simulated", result: "fake B" },
-    ]);
-  });
-
-  it("leaves a tool with no execute as it is", () => {
-    const passive = { description: "client side" };
-    expect(withToolModes({ passive }).passive).toBe(passive);
   });
 });

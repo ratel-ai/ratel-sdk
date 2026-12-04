@@ -5,10 +5,10 @@
  * simulated tools come from `ratel.fakes.json`.
  */
 import { readFakes } from "./fakes.js";
-import { serveEve } from "./serve-eve.js";
+import { serve } from "./serve-eve.js";
 
 try {
-  const { port } = await serveEve({ fakes: readFakes() });
+  const { port } = await serve({ fakes: readFakes() });
   console.log(`ratel: the eve agent answers Ratel runs on port ${port}`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

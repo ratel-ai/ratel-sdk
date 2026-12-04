@@ -1831,11 +1831,9 @@ serve(
 );
 ```
 
-`withToolModes(tools, { fakes })` wraps the tools of a framework (any object with
-`execute(input, ...context)`) so each one applies the mode of the run, as `tool` does; the framework
-adapters build their `sandboxTools()` on it. `run` also gets the `fixtures` of the request, and
-`recordToolCall({ name, args, mode, result })` adds a call to the response, for an adapter whose
-tools run outside this process.
+For an adapter whose tools run outside this process (eve runs them in its own server), `run` also
+gets the `fixtures` of the request, and `recordToolCall({ name, args, mode, result })` adds a call to
+the response.
 
 ## Package layout
 
