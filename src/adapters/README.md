@@ -9,6 +9,7 @@ Directories are language-prefixed (`ts-*`, `py-*`) since a framework gets one ad
 - `ts-vercel-ai-sdk/` — [`@ratel-ai/vercel-ai-sdk`](ts-vercel-ai-sdk/README.md): the [Vercel AI SDK](https://sdk.vercel.ai) (`ai@^5 || ^6 || ^7`) adapter, plus `RatelOtelIntegration` on a separate `./otel` entrypoint (`ai@7` telemetry).
 - `ts-mastra/` — [`@ratel-ai/mastra`](ts-mastra/README.md): the [Mastra](https://mastra.ai) (`@mastra/core`) adapter, plus experimental retrieval-experiment joins on its separate `./observability` entrypoint.
 - `py-pydantic-ai/` — [`ratel-ai-pydantic-ai`](py-pydantic-ai/README.md): the [Pydantic AI](https://ai.pydantic.dev) adapter. It exports `serve(agent)`, which serves a Pydantic AI agent as a Ratel sandbox, `with_ratel(agent)`, the agent with its tools in its Ratel catalog, and `fake(tool, fn)`, a typed fake for mode `simulated`.
+- `py-claude-agent-sdk/` — [`ratel-ai-claude-agent-sdk`](py-claude-agent-sdk/README.md): Ratel for the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk) for Python. `serve(options, agent=..., fakes=[...])` serves the agent's `ClaudeAgentOptions` on the run contract, `with_ratel(options, agent=...)` adds its catalog for production, `fake(tool, fn)` fakes an in-process MCP tool, and `ratel_hooks()` lets built-in and external tools run only in mode `live`.
 
 ## Build & test
 
