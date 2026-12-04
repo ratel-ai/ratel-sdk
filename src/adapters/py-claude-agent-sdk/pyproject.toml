@@ -16,7 +16,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-dependencies = ["ratel-ai>=0.15.0", "claude-agent-sdk>=0.1.0"]
+dependencies = ["ratel-ai>=0.16.0", "claude-agent-sdk>=0.1.0"]
 
 [project.urls]
 Homepage = "https://github.com/ratel-ai/ratel-sdk"
