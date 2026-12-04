@@ -14,7 +14,9 @@ vi.mock("../../native/index.cjs", () => {
   throw new Error("the tools hook loaded the native engine");
 });
 
-const { ratelTools, fake, sendAgentCatalog, serveAgent } = await import("./index.js");
+const { ratelTools, fake, refuseOutsideDescriptions, sendAgentCatalog, serveAgent } = await import(
+  "./index.js"
+);
 const { resetAgentCatalogs } = await import("./catalog.js");
 type Mapping = import("./index.js").ToolsAdapter<FakeTool>;
 
@@ -400,6 +402,35 @@ describe("a run of an agent (serveAgent)", () => {
     );
     expect(status).toBe(500);
     expect(body.error.code).toBe("override_unsupported");
+  });
+
+  it("refuseOutsideDescriptions fails the run before the agent runs", async () => {
+    ratelTools(tools(), mapping, { agent: "support" });
+    let ran = false;
+    const { status, body } = await agentRunOnce(
+      { refund_order: { mode: "live", description: "New." } },
+      async () => {
+        refuseOutsideDescriptions("support");
+        ran = true;
+        return "ran";
+      },
+    );
+    expect(status).toBe(500);
+    expect(body.error.code).toBe("override_unsupported");
+    expect(ran).toBe(false);
+  });
+
+  it("refuseOutsideDescriptions takes the tool's own description and other agents' tools", async () => {
+    ratelTools(tools(), mapping, { agent: "support" });
+    const { status } = await agentRunOnce(
+      { refund_order: { mode: "live", description: "Refunds an order." } },
+      async () => {
+        refuseOutsideDescriptions("support");
+        refuseOutsideDescriptions("billing");
+        return "ran";
+      },
+    );
+    expect(status).toBe(200);
   });
 
   it("passes when the run wraps the tool again and the description applies", async () => {
