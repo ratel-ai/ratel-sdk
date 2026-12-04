@@ -239,3 +239,78 @@ describe("withRatel (Mastra)", () => {
     expect(refunds).toEqual(["A100"]);
   });
 });
+
+describe("serve (Mastra) on a @mastra/core with no Agent.__fork", () => {
+  /** A model that answers with text after `delayMs`, and keeps each call's tool descriptions. */
+  function describingModel(seen: Record<string, string>[], delays: number[]) {
+    const answer = async (options: { tools?: { name: string; description?: string }[] }) => {
+      seen.push(
+        Object.fromEntries((options.tools ?? []).map((t) => [t.name, t.description ?? ""])),
+      );
+      await new Promise((done) => setTimeout(done, delays.shift() ?? 0));
+    };
+    return {
+      specificationVersion: "v2",
+      provider: "mock",
+      modelId: "mock",
+      supportedUrls: {},
+      async doGenerate(options: never) {
+        await answer(options);
+        return {
+          content: [{ type: "text", text: "ok" }],
+          finishReason: "stop",
+          usage,
+          warnings: [],
+        };
+      },
+      async doStream(options: never) {
+        await answer(options);
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              for (const part of [
+                { type: "stream-start", warnings: [] },
+                { type: "text-start", id: "t" },
+                { type: "text-delta", id: "t", delta: "ok" },
+                { type: "text-end", id: "t" },
+                { type: "finish", finishReason: "stop", usage },
+              ])
+                controller.enqueue(part);
+              controller.close();
+            },
+          }),
+        };
+      },
+    };
+  }
+
+  it("keeps a run's description out of an overlapping run", async () => {
+    const seen: Record<string, string>[] = [];
+    const agent = new Agent({
+      id: "shop",
+      name: "shop",
+      instructions: "Help the customer.",
+      model: describingModel(seen, [150, 0, 0]) as never,
+      tools: shop().tools,
+    });
+    Object.defineProperty(agent, "__fork", { value: undefined });
+    const handle = await serve(agent, { port: 0, host: "127.0.0.1" });
+    handles.push(handle);
+    const post = (tools: RunRequest["tools"]) =>
+      fetch(`http://127.0.0.1:${handle.port}/ratel/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ v: 1, runId: "r", input: "Hi", params: {}, tools, fixtures: [] }),
+      }).then((res) => res.status);
+    const fix = post({ lookup_order: { mode: "live", description: "FIX TEXT" } });
+    await new Promise((done) => setTimeout(done, 30));
+    const baseline = post({ lookup_order: { mode: "live" } });
+    expect(await Promise.all([fix, baseline])).toEqual([200, 200]);
+    expect(await post({ lookup_order: { mode: "live" } })).toBe(200);
+    expect(seen.map((tools) => tools.lookup_order)).toEqual([
+      "FIX TEXT",
+      "Look up an order.",
+      "Look up an order.",
+    ]);
+  });
+});
