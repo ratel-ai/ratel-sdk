@@ -8,6 +8,7 @@ Directories are language-prefixed (`ts-*`, `py-*`) since a framework gets one ad
 
 - `ts-vercel-ai-sdk/` — [`@ratel-ai/vercel-ai-sdk`](ts-vercel-ai-sdk/README.md): the [Vercel AI SDK](https://sdk.vercel.ai) (`ai@^5 || ^6 || ^7`) adapter, plus `RatelOtelIntegration` on a separate `./otel` entrypoint (`ai@7` telemetry).
 - `ts-mastra/` — [`@ratel-ai/mastra`](ts-mastra/README.md): the [Mastra](https://mastra.ai) (`@mastra/core`) adapter, plus experimental retrieval-experiment joins on its separate `./observability` entrypoint.
+- `py-pydantic-ai/` — [`ratel-ai-pydantic-ai`](py-pydantic-ai/README.md): the [Pydantic AI](https://ai.pydantic.dev) adapter. It exports `serve(agent)`, which serves a Pydantic AI agent as a Ratel sandbox, `with_ratel(agent)`, the agent with its tools in its Ratel catalog, and `fake(tool, fn)`, a typed fake for mode `simulated`.
 
 ## Build & test
 
@@ -19,3 +20,17 @@ pnpm --filter @ratel-ai/vercel-ai-sdk typecheck
 pnpm --filter @ratel-ai/vercel-ai-sdk lint
 pnpm --filter @ratel-ai/vercel-ai-sdk test
 ```
+
+### Python adapters
+
+Each `py-*` package is a uv project. Its `[tool.uv.sources]` points `ratel-ai` at `../../sdk/python`, its dev group has ruff, mypy, pytest and pytest-asyncio, and its `[tool.mypy] files` name what mypy checks. CI finds every `py-*` package and runs the same checks in it:
+
+```bash
+cd src/adapters/py-pydantic-ai
+uv sync --python 3.11
+uv run ruff check .
+uv run mypy
+uv run pytest
+```
+
+A new Python adapter copies `py-pydantic-ai/`: it exports `serve(agent)`, `with_ratel(agent)` and `fake(tool, fn)`. Inside, it maps the framework's tools onto `ratel_ai.tools.ratel_tools(tools, <adapter>)` (`read`, `wrap`, `describe`) and runs the agent through `ratel_ai.tools.serve_agent`. It never re-exports the core. It has tests in each tool mode with a scripted model, a mypy check of the fake's type, and an example.

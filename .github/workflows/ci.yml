@@ -401,6 +401,53 @@ jobs:
         working-directory: examples/pydantic-ai
         run: uv run pytest
 
+  # The Python framework adapters: every src/adapters/py-* package, found by glob, so a new
+  # adapter needs no edit here. Each package is a uv project on the SDK of this repository
+  # ([tool.uv.sources] in its pyproject), with ruff, mypy and pytest in its dev group, and its
+  # [tool.mypy] files say what mypy checks.
+  py-adapters-list:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.list.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          packages=$(find src/adapters -mindepth 1 -maxdepth 1 -type d -name 'py-*' -printf '%f\n' \
+            | sort | jq -R . | jq -cs .)
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+
+  py-adapters:
+    name: py-adapters (${{ matrix.package }})
+    needs: py-adapters-list
+    if: needs.py-adapters-list.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.py-adapters-list.outputs.packages) }}
+    defaults:
+      run:
+        working-directory: src/adapters/${{ matrix.package }}
+    env:
+      # uv builds the local SDK through maturin's PEP 517 backend: a debug build, as the
+      # python job's `maturin develop`, instead of the release profile (LTO).
+      MATURIN_PEP517_ARGS: --profile dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # The SDK's native crate is a member of the root Cargo workspace: it builds in ./target.
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v5
+      - name: Install the local SDK, the adapter and its dev group
+        run: uv sync --python 3.11
+      - name: Lint
+        run: uv run ruff check .
+      - name: Typecheck
+        run: uv run mypy
+      - name: Test
+        run: uv run pytest
+
   # The rankers plugin's PyPI package (ADR-0028): a pyo3 build of the rankers
   # crate that peers on the in-repo SDK. Installed with --no-deps because the
   # SDK's version is bumped only at release, so the floor it pins may not be
@@ -530,7 +577,7 @@ jobs:
 
   ci-gate:
     name: ci-gate
-    needs: [dependency-scan, rust, sdk, sdk-linux-glibc-build, sdk-linux-glibc, ai-sdk-compat, python, rankers-python, rankers-ts-publish-build, telemetry, protocol, secret-scan]
+    needs: [dependency-scan, rust, sdk, sdk-linux-glibc-build, sdk-linux-glibc, ai-sdk-compat, python, py-adapters-list, py-adapters, rankers-python, rankers-ts-publish-build, telemetry, protocol, secret-scan]
     if: always()
     runs-on: ubuntu-latest
     steps:
