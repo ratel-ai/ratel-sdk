@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 
 - **`@ratel-ai/sdk/tools`: the core of the framework adapters' `serve(agent, { fakes })`, `withRatel(agent)` and `fake(tool, fn)`.** `ratelTools(tools, adapter, { agent, fakes })` wraps an agent's tools with the modes of each run (`simulated`, `recorded`, `live`) and the description overrides of a run (`tools.<name>.description`; a mapping that cannot apply one fails with `override_unsupported`). `agentRun` and `serveAgent` give the run function of an agent, `sendAgentCatalog` sends the agent's catalog as `ratel.catalog.definition` events at its first run, and `fakeFor` types an adapter's `fake(tool, fn)` from its framework's tools. The subpath never loads the native addon.
+- **`recordToolCall({ name, args, mode, result })` in `@ratel-ai/sdk/serve`**: adds a tool call to the run response, for an adapter whose tools run outside the process (eve runs them in its own server). `run` also gets the `fixtures` of the request.
 - **`declaredTools` in the run response** of `protocol/sandbox/v1` (additive): the definition of each tool of the agent, for the run's catalog.
 
 - **`User-Agent` on each request to Ratel.** The Platform clients, the Tool Picker, the publishers, intent graph sync and the OTLP exporters send `ratel-sdk-ts/<version> node/<major>` to the Ratel base URL (the exporters put it in front of their own token). A request to another host does not carry it. `PlatformConfig.userAgent` sets another value.
