@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -20,16 +20,27 @@ let base: string;
 let requests: IncomingMessage[];
 /** How the server answers GET /api/v1/evals/setup-guide. */
 let answer: { status: number; type: string; body: string };
+/** How the server answers GET /api/v1/evals/setup-guide?skill=ratel-lift. */
+let skill: { status: number; body: string };
 let out: string;
 let err: string;
+
+const SKILL =
+  "---\nname: ratel-lift\ndescription: Lift an agent out of its app.\n---\n\n1. Ask first.\n";
 
 beforeEach(async () => {
   requests = [];
   out = "";
   err = "";
   answer = { status: 200, type: "text/markdown; charset=utf-8", body: GUIDE };
+  skill = { status: 200, body: SKILL };
   server = createServer((req, res) => {
     requests.push(req);
+    if (req.method === "GET" && req.url === "/api/v1/evals/setup-guide?skill=ratel-lift") {
+      res.writeHead(skill.status, { "content-type": "text/markdown; charset=utf-8" });
+      res.end(skill.body);
+      return;
+    }
     if (req.method === "GET" && req.url === "/api/v1/evals/setup-guide") {
       res.writeHead(answer.status, { "content-type": answer.type });
       res.end(answer.body);
@@ -120,5 +131,73 @@ describe("ratel guide evals", () => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "a" }));
     writeFileSync(join(dir, "index.js"), "1");
     expect(planInit(detectProject(dir)).next.at(-1)).toContain("ratel guide evals");
+  });
+});
+
+describe("ratel init writes the lift skill", () => {
+  const SKILL_PATH = join(".claude", "skills", "ratel-lift", "SKILL.md");
+
+  function repo(): string {
+    const dir = mkdtempSync(join(tmpdir(), "ratel-skill-"));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "a" }));
+    writeFileSync(join(dir, "index.js"), "1");
+    return dir;
+  }
+
+  function initIn(dir: string, args: string[] = [], env: Record<string, string> = {}) {
+    return main(["init", ...args, "--json"], {
+      env: { RATEL_API_KEY: "rtl_test", RATEL_BASE_URL: base, ...env },
+      stdout: (text) => {
+        out += text;
+      },
+      stderr: (text) => {
+        err += text;
+      },
+      docker: new FakeDocker(),
+      sleep: async () => undefined,
+      cwd: dir,
+    });
+  }
+
+  it("writes .claude/skills/ratel-lift/SKILL.md from the server's lift skill", async () => {
+    const dir = repo();
+    expect(await initIn(dir)).toBe(0);
+    expect(readFileSync(join(dir, SKILL_PATH), "utf8")).toBe(SKILL);
+    expect(JSON.parse(out).files).toContainEqual({ path: SKILL_PATH, status: "wrote" });
+    const asked = requests.find((r) => r.url?.includes("skill=ratel-lift"));
+    expect(asked?.headers.authorization).toBe("Bearer rtl_test");
+  });
+
+  it("keeps a skill file that exists, unless --force", async () => {
+    const dir = repo();
+    mkdirSync(join(dir, ".claude", "skills", "ratel-lift"), { recursive: true });
+    writeFileSync(join(dir, SKILL_PATH), "mine");
+    expect(await initIn(dir)).toBe(0);
+    expect(readFileSync(join(dir, SKILL_PATH), "utf8")).toBe("mine");
+    expect(JSON.parse(out).files).toContainEqual(
+      expect.objectContaining({ path: SKILL_PATH, status: "kept" }),
+    );
+    out = "";
+    expect(await initIn(dir, ["--force"])).toBe(0);
+    expect(readFileSync(join(dir, SKILL_PATH), "utf8")).toBe(SKILL);
+  });
+
+  it("writes the other files and says why when the skill cannot come: no key, or an older Ratel", async () => {
+    const dir = repo();
+    expect(await initIn(dir, [], { RATEL_API_KEY: "" })).toBe(0);
+    expect(existsSync(join(dir, SKILL_PATH))).toBe(false);
+    expect(existsSync(join(dir, "ratel.yaml"))).toBe(true);
+    expect(JSON.parse(out).next.join("\n")).toMatch(/SKILL\.md.*RATEL_API_KEY/s);
+    out = "";
+    skill = { status: 404, body: "" };
+    const older = repo();
+    expect(await initIn(older)).toBe(0);
+    expect(existsSync(join(older, SKILL_PATH))).toBe(false);
+    expect(JSON.parse(out).next.join("\n")).toContain("no lift skill");
+  });
+
+  it("asks for nothing with --print-prompt", async () => {
+    await initIn(repo(), ["--print-prompt"]);
+    expect(requests).toHaveLength(0);
   });
 });
