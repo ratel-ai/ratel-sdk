@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to `ratel-ai-claude-agent-sdk` are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this package adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- `serve(options, fakes=...)`: the entry point of the agent's image for Ratel's evals, on the run contract. Each run's tool modes (`simulated`, `recorded`, `live`) and tool descriptions apply to the in-process MCP tools.
+- `with_ratel(options)`: the same options in production, with the tool calls recorded.
+- `fake(tool, fn)`: a fake for mode `simulated` of an in-process MCP tool.
+- A `PreToolUse` hook that lets built-in and external tools run only in mode `live`.
