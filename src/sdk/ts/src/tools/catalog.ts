@@ -41,9 +41,37 @@ export function sendAgentCatalog(agent: string, tools: readonly DeclaredToolDefi
   return true;
 }
 
-/** @internal For tests: forget which catalogs went out. */
+// The tools that were wrapped outside a run (withRatel at start-up), per agent ("" for none): a
+// run declares them when it starts, whether or not the agent calls one.
+const outside = new Map<string, Map<string, DeclaredToolDefinition>>();
+
+/** @internal Keep the tools that `ratelTools` wrapped outside a run. */
+export function keepOutsideTools(
+  agent: string | undefined,
+  tools: readonly DeclaredToolDefinition[],
+): void {
+  const kept = outside.get(agent ?? "") ?? new Map<string, DeclaredToolDefinition>();
+  for (const tool of tools) kept.set(tool.name, tool);
+  outside.set(agent ?? "", kept);
+}
+
+/**
+ * Send the catalog of each agent whose tools were wrapped outside a run, once per change; inside
+ * a run, the run response lists them too. `agentRun` calls it when a run starts, and an adapter
+ * calls it on the agent's call path in production (never at import). `agent` sends one only.
+ */
+export function sendToolCatalogs(agent?: string): void {
+  for (const [name, tools] of outside) {
+    if (agent !== undefined && name !== agent) continue;
+    if (name === "") declareRunTools([...tools.values()]);
+    else sendAgentCatalog(name, [...tools.values()]);
+  }
+}
+
+/** @internal For tests: forget which catalogs went out, and the tools wrapped outside a run. */
 export function resetAgentCatalogs(): void {
   sentHashes.clear();
+  outside.clear();
 }
 
 function definitionOf(tool: DeclaredToolDefinition): DeclaredToolDefinition {

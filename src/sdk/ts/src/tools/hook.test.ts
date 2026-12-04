@@ -14,7 +14,7 @@ vi.mock("../../native/index.cjs", () => {
   throw new Error("the tools hook loaded the native engine");
 });
 
-const { ratelTools, fake, sendAgentCatalog } = await import("./index.js");
+const { ratelTools, fake, sendAgentCatalog, serveAgent } = await import("./index.js");
 const { resetAgentCatalogs } = await import("./catalog.js");
 type Mapping = import("./index.js").ToolsAdapter<FakeTool>;
 
@@ -362,5 +362,87 @@ describe("the modes", () => {
       },
     );
     expect(body.output).toBe("override_unsupported");
+  });
+});
+
+describe("a run of an agent (serveAgent)", () => {
+  async function agentRunOnce(setting: RunRequest["tools"], agent: () => Promise<unknown>) {
+    const handle = await serveAgent(agent, { port: 0, host: "127.0.0.1" });
+    handles.push(handle);
+    const res = await fetch(`http://127.0.0.1:${handle.port}/ratel/run`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        v: 1,
+        runId: "r",
+        input: "Hi",
+        params: {},
+        tools: setting,
+        fixtures: [],
+      }),
+    });
+    return { status: res.status, body: await res.json() };
+  }
+
+  it("declares the tools wrapped outside the run when it starts, with no call", async () => {
+    ratelTools(tools(), mapping, { agent: "support" });
+    const { body } = await agentRunOnce({}, async () => "no tool called");
+    expect(body.declaredTools).toEqual([
+      { name: "refund_order", description: "Refunds an order.", inputSchema: SCHEMA },
+    ]);
+  });
+
+  it("fails with override_unsupported when a tool wrapped outside the run keeps its description", async () => {
+    ratelTools(tools(), mapping, { agent: "support" });
+    const { status, body } = await agentRunOnce(
+      { refund_order: { mode: "simulated", description: "New." } },
+      async () => "ran with the old description",
+    );
+    expect(status).toBe(500);
+    expect(body.error.code).toBe("override_unsupported");
+  });
+
+  it("passes when the run wraps the tool again and the description applies", async () => {
+    ratelTools(tools(), mapping, { agent: "support" });
+    const { status, body } = await agentRunOnce(
+      { refund_order: { mode: "simulated", description: "New." } },
+      async () => ratelTools(tools(), mapping, { agent: "support" })[0]?.description,
+    );
+    expect(status).toBe(200);
+    expect(body.output).toBe("New.");
+  });
+});
+
+describe("a tool whose function streams (async *execute)", () => {
+  const streaming = (): FakeTool[] => [
+    {
+      name: "progress",
+      description: "Reports progress.",
+      run: async function* () {
+        yield { step: 1 };
+        yield { step: 2 };
+      } as unknown as FakeTool["run"],
+    },
+  ];
+  const collect = async (value: unknown) => {
+    const seen: unknown[] = [];
+    for await (const item of value as AsyncIterable<unknown>) seen.push(item);
+    return seen;
+  };
+
+  it("outside a run, returns what the tool returns, as it is", async () => {
+    const result = ratelTools(streaming(), mapping)[0]?.run?.({}, "ctx");
+    expect(result).not.toBeInstanceOf(Promise);
+    expect(await collect(result)).toEqual([{ step: 1 }, { step: 2 }]);
+  });
+
+  it("in mode live, passes each value on and records the last one", async () => {
+    const { body } = await runOnce({ progress: { mode: "live" } }, async () =>
+      collect(ratelTools(streaming(), mapping)[0]?.run?.({}, "ctx")),
+    );
+    expect(body.output).toEqual([{ step: 1 }, { step: 2 }]);
+    expect(body.toolCalls).toEqual([
+      { name: "progress", args: {}, mode: "live", result: { step: 2 } },
+    ]);
   });
 });

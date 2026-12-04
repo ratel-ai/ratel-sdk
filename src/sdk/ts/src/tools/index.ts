@@ -37,7 +37,7 @@ export {
   messagesOf,
   serveAgent,
 } from "./agent.js";
-export { sendAgentCatalog } from "./catalog.js";
+export { sendAgentCatalog, sendToolCatalogs } from "./catalog.js";
 export {
   type Fake,
   type FakeHelper,
