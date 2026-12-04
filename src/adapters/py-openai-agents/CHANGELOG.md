@@ -1,0 +1,13 @@
+# Changelog
+
+All notable changes to `ratel-ai-openai-agents` are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this package adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- `serve(agent, fakes=...)`: the entry point of the agent's image for Ratel's evals. It takes an OpenAI Agents `Agent`, and applies each run's tool modes (`simulated`, `recorded`, `live`) and tool descriptions on a clone of the agent.
+- `with_ratel(agent)`: the same tools in production, with their calls recorded.
+- `fake(tool, fn)`: a fake for mode `simulated`; `fake("name", fn)` for a tool by its name.
