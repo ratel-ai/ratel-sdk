@@ -16,7 +16,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-dependencies = ["ratel-ai>=0.15.0", "pydantic-ai-slim>=2.77,<3"]
+dependencies = ["ratel-ai>=0.16.0", "pydantic-ai-slim>=2.77,<3"]
 
 [project.urls]
 Homepage = "https://github.com/ratel-ai/ratel-sdk"
