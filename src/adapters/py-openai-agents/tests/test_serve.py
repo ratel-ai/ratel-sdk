@@ -13,9 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from agents import Agent, RunContextWrapper, Runner, WebSearchTool, function_tool
+from agents import Agent, Handoff, RunContextWrapper, Runner, WebSearchTool, function_tool, handoff
 from agents.mcp import MCPServerStdio
 from agents.models.interface import Model
+from agents.testing import ModelCall, ModelStep, ScriptedModel, assistant_message, function_call
 from ratel_ai import telemetry
 
 import ratel_ai_openai_agents
@@ -295,6 +296,60 @@ async def test_with_ratel_wraps_the_agents_it_hands_off_to(logger: _Logger) -> N
     handed = agent.handoffs[0]
     assert isinstance(handed, Agent) and handed is not billing
     assert getattr(handed, "ratel_catalog", None) == "billing"
+
+
+def _handoff_model(target: str, tool: str, args: dict[str, Any]) -> Model:
+    """Triage hands off to `target`; the agent there calls `tool`, then answers with its output."""
+
+    def respond(call: ModelCall) -> Any:
+        items = call.input if isinstance(call.input, list) else []
+        outputs = {
+            item["call_id"]: item["output"]
+            for item in items
+            if isinstance(item, dict) and item.get("type") == "function_call_output"
+        }
+        if "c2" in outputs:
+            text = outputs["c2"]
+            if not isinstance(text, str):
+                text = "".join(part.get("text", "") for part in text)
+            return ModelStep(output=[assistant_message(json.dumps(as_json(text)))])
+        if "c1" in outputs:
+            return ModelStep(output=[function_call(tool, args, call_id="c2")])
+        return ModelStep(output=[function_call(target, {}, call_id="c1")])
+
+    return ScriptedModel([ModelStep.respond(respond) for _ in range(10)])
+
+
+@pytest.mark.parametrize("form", ["Agent", "handoff(Agent)"])
+@pytest.mark.parametrize("kind", ["function_tool", "mcp"])
+def test_a_handoff_targets_tools_answer_in_the_runs_mode(
+    start: Callable[..., str], form: str, kind: str
+) -> None:
+    tool, args, faked, _ = KINDS[kind]
+    model = _handoff_model("transfer_to_billing", tool, args)
+    billing = Agent[str](
+        name="billing", model=model, tools=[lookup_order], mcp_servers=[issues_server()]
+    )
+    target: Any = billing if form == "Agent" else handoff(billing)
+    triage = Agent[str](name="triage", model=model, handoffs=[target])
+    base = start(run_function_of(triage, fakes=FAKES))
+    status, body = post(base, {tool: {"mode": "simulated"}}, input="Help")
+    assert status == 200, body
+    assert output(body) == faked
+    assert body["toolCalls"] == [{"name": tool, "args": args, "mode": "simulated", "result": faked}]
+    assert {"lookup_order", "create_issue"} <= {t["name"] for t in body["declaredTools"]}
+
+
+def test_with_ratel_wraps_the_target_of_a_handoff_object() -> None:
+    billing = Agent[str](name="billing", tools=[lookup_order])
+    agent = with_ratel(Agent[str](name="triage", handoffs=[handoff(billing)]))
+    handed = agent.handoffs[0]
+    assert isinstance(handed, Handoff)
+    target = handed._agent_ref() if handed._agent_ref is not None else None
+    assert target is not billing
+    assert getattr(target, "ratel_catalog", None) == "billing"
+    # The original handoff stays as it was.
+    assert billing.handoffs == [] and type(billing) is Agent
 
 
 def test_fake_takes_a_tool_or_a_name() -> None:

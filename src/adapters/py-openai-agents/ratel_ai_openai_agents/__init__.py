@@ -27,7 +27,7 @@ import weakref
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, TypeVar, cast
 
-from agents import Agent, FunctionTool, RunContextWrapper, Runner, Tool
+from agents import Agent, FunctionTool, Handoff, RunContextWrapper, Runner, Tool
 from agents.mcp import MCPServer
 from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel
@@ -328,7 +328,8 @@ def with_ratel(agent: AgentT, *, name: str | None = None) -> AgentT:
     servers is in the agent's catalog. The catalog goes to Ratel at the first run and again when
     it changes, never at import. Inside a sandbox run, each call answers in the run's mode and
     the model sees the run's descriptions; outside one, the tools run as before. The agents it
-    hands off to get the same, each with its own catalog. The agent you pass stays as it was.
+    hands off to (listed, or through `handoff(agent)`) get the same, each with its own catalog.
+    The agent you pass stays as it was.
 
     Args:
         agent: The OpenAI Agents SDK agent.
@@ -354,11 +355,39 @@ def _with_ratel(agent: AgentT, name: str | None, seen: dict[int, Agent[Any]]) ->
     )
     clone.__class__ = _ratel_class(cls, catalog)
     seen[id(agent)] = clone
-    clone.handoffs = [
-        _with_ratel(handoff, None, seen) if isinstance(handoff, Agent) else handoff
-        for handoff in agent.handoffs
-    ]
+    clone.handoffs = [_handed_to(handoff, seen) for handoff in agent.handoffs]
     return cast(AgentT, clone)
+
+
+def _handed_to(handoff: Any, seen: dict[int, Agent[Any]]) -> Any:
+    """A handoff whose agent is on Ratel: an agent as `with_ratel` makes it, a `Handoff` copied."""
+    if isinstance(handoff, Agent):
+        return _with_ratel(handoff, None, seen)
+    if not isinstance(handoff, Handoff):
+        return handoff
+    target = _target_of(handoff)
+    # The agent `handoff()` made it for, known now: its MCP servers connect with the run.
+    known = _with_ratel(target, None, seen) if isinstance(target, Agent) else None
+    invoke = handoff.on_invoke_handoff
+
+    async def invoke_on_ratel(ctx: RunContextWrapper[Any], input_json: str) -> Any:
+        handed = await invoke(ctx, input_json)
+        if known is not None and handed is target:
+            return known
+        # A custom `Handoff` names its agent only now: its tools still follow the run.
+        return _with_ratel(handed, None, {}) if isinstance(handed, Agent) else handed
+
+    copied: Handoff[Any, Any] = copy.copy(handoff)
+    copied.on_invoke_handoff = invoke_on_ratel
+    if known is not None:
+        # The SDK reads the target through a weak reference: `invoke_on_ratel` keeps it alive.
+        copied._agent_ref = weakref.ref(known)
+    return copied
+
+
+def _target_of(handoff: Handoff[Any, Any]) -> Any:
+    ref = getattr(handoff, "_agent_ref", None)
+    return ref() if ref is not None else None
 
 
 # --- serve --------------------------------------------------------------------------------------
@@ -496,8 +525,9 @@ def _unconnected(agent: Agent[Any]) -> list[MCPServer]:
             if getattr(inner, "session", "") is None and inner not in servers:
                 servers.append(inner)
         for handoff in item.handoffs:
-            if isinstance(handoff, Agent):
-                visit(handoff)
+            target = _target_of(handoff) if isinstance(handoff, Handoff) else handoff
+            if isinstance(target, Agent):
+                visit(target)
 
     visit(agent)
     return servers
