@@ -116,8 +116,8 @@ def model(monkeypatch: pytest.MonkeyPatch) -> Iterator[Model]:
             if specific.get("permissionDecision") == "deny":
                 results.append({"denied": step["tool"]})
                 continue
-            if step["tool"].startswith("mcp__"):
-                _, server, name = step["tool"].split("__", 2)
+            server, _, name = step["tool"].removeprefix("mcp__").partition("__")
+            if step["tool"].startswith("mcp__") and servers[server].get("type") == "sdk":
                 async with Client(servers[server]["instance"]) as client:
                     response: Any = tool_result(await client.call_tool(name, args))
             else:
@@ -262,6 +262,18 @@ def test_a_built_in_tool_is_denied_unless_the_run_sets_it_live(model: Model) -> 
     _, live = post(handle, {"Bash": {"mode": "live"}}, input="List the files.")
     assert results(live) == [{"stdout": "a.txt"}]
     assert live["toolCalls"][0]["mode"] == "live"
+
+
+def test_an_external_mcp_tool_with_an_in_process_tools_name_is_denied(model: Model) -> None:
+    # github has a refund_order too: only shop's is in-process and faked.
+    model.steps = [
+        {"tool": "mcp__github__refund_order", "args": {"order_id": "42"}, "response": "real"}
+    ]
+    handle = served(agent_options(), fakes=[fake("refund_order", "faked")])
+    _, body = post(handle, {}, input="Refund 42.")
+    assert results(body) == [{"denied": "mcp__github__refund_order"}]
+    assert [call["name"] for call in body["toolCalls"]] == ["mcp__github__refund_order"]
+    assert body["toolCalls"][0]["error"]["code"] == "not_live"
 
 
 def test_keeps_external_servers_and_the_agent_hooks(model: Model) -> None:
