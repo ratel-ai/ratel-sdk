@@ -5,15 +5,18 @@ import { createServer } from "node:net";
 import { resolve } from "node:path";
 import {
   currentRun,
+  type DeclaredToolDefinition,
+  declareRunTools,
   type ErrorBody,
   type RunArgs,
   recordToolCall,
   recordUsage,
   type ServeHandle,
   serve as serveRuns,
+  ToolCallError,
   type ToolMode,
 } from "@ratel-ai/sdk/serve";
-import { fake as coreFake, isToolFake, type ToolFake } from "@ratel-ai/sdk/tools";
+import { fake as coreFake, isToolFake, messagesOf, type ToolFake } from "@ratel-ai/sdk/tools";
 import { TOKEN_ENV } from "./auth.js";
 import { type EveStub, type Fakes, type Json, NO_FAKE, NO_FIXTURE, stubsFor } from "./stubs.js";
 
@@ -61,7 +64,7 @@ export interface ServeEveOptions {
    */
   fakes?: readonly ToolFake[] | Fakes;
   /** The first message of the session, from the input of the run. Default: the input if it is a
-   * string, else its `message`. */
+   * string, its `message`, or the one user message of its `messages`. */
   message?: (input: unknown, run: RunArgs) => string;
   /** The output of the run. Default: `{ reply }`, and `data` when the turn has structured output. */
   output?: (turn: EveTurn) => unknown;
@@ -86,6 +89,12 @@ export interface ServeEveOptions {
 /** The part of the `eve/client` `Client` that the adapter uses. */
 export interface EveClient {
   health(): Promise<unknown>;
+  /** The agent's inspection (`GET /eve/v1/info`): the adapter reads its static tools. */
+  info(): Promise<{
+    tools?: {
+      static?: readonly { name: string; description?: string; inputSchema?: unknown }[];
+    };
+  }>;
   sessions: {
     create(input: { message: string; stubs?: readonly EveStub[] }): Promise<{
       session: {
@@ -111,6 +120,10 @@ export interface EveClient {
  *
  * - The tool modes of the run become eve tool stubs. `simulated` answers from `fakes`,
  *   `recorded` from the fixtures of the run, and `live` runs the tool. A stubbed tool never runs.
+ *   A tool of the agent that the run does not list is `simulated`.
+ * - The agent's tools (from eve's info) go in the run response's `declaredTools`.
+ * - eve cannot change a tool's description: a run that sets one other than the tool's own fails
+ *   with `override_unsupported`, before the session starts.
  * - Each tool call of the turn goes in the run response with the mode that answered it.
  * - The model usage of the turn goes in the run response.
  *
@@ -134,10 +147,19 @@ export async function serve(options: ServeEveOptions = {}): Promise<ServeHandle>
     }
   }
   const eve = client;
+  let agentTools: Promise<DeclaredToolDefinition[]> | undefined;
   const handle = await serveRuns(
     async (run) => {
+      agentTools ??= toolsOf(eve).catch((error) => {
+        agentTools = undefined;
+        throw error;
+      });
+      const declared = await agentTools;
+      declareRunTools(declared);
+      refuseDescriptions(run.tools, declared);
       const message = (options.message ?? messageOf)(run.input, run);
-      const turn = await runTurn(eve, message, stubsFor(run, fakes), run.tools);
+      const tools = withUnlistedSimulated(run.tools, declared);
+      const turn = await runTurn(eve, message, stubsFor({ ...run, tools }, fakes), tools);
       return (options.output ?? defaultOutput)(turn);
     },
     { port: options.port, host: options.host, secrets: options.secrets },
@@ -149,6 +171,47 @@ export async function serve(options: ServeEveOptions = {}): Promise<ServeHandle>
       await handle.close();
     },
   };
+}
+
+// The static tools of the agent, as eve's info lists them.
+async function toolsOf(eve: EveClient): Promise<DeclaredToolDefinition[]> {
+  let info: Awaited<ReturnType<EveClient["info"]>>;
+  try {
+    info = await eve.info();
+  } catch (error) {
+    throw new ToolCallError(
+      "run_failed",
+      `ratel: eve's info (GET /eve/v1/info) did not answer, so the run cannot know the agent's tools: ${String(error)}`,
+    );
+  }
+  return (info.tools?.static ?? []).map((tool) => ({
+    name: tool.name,
+    description: tool.description ?? "",
+    ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
+  }));
+}
+
+// eve cannot change a tool's description: a run that sets one fails before the session starts.
+function refuseDescriptions(tools: RunArgs["tools"], declared: DeclaredToolDefinition[]): void {
+  for (const [name, setting] of Object.entries(tools)) {
+    const description = setting.description;
+    if (typeof description !== "string") continue;
+    if (declared.find((tool) => tool.name === name)?.description === description) continue;
+    throw new ToolCallError(
+      "override_unsupported",
+      `The run sets a description for the tool ${name}, and eve cannot change it.`,
+    );
+  }
+}
+
+// A tool of the agent that the run does not list is simulated: it never runs live unasked.
+function withUnlistedSimulated(
+  tools: RunArgs["tools"],
+  declared: DeclaredToolDefinition[],
+): RunArgs["tools"] {
+  const all: RunArgs["tools"] = { ...tools };
+  for (const tool of declared) all[tool.name] ??= { mode: "simulated" };
+  return all;
 }
 
 // The fakes as eve stubs take them: tool name to JSON answer.
@@ -229,14 +292,35 @@ export async function runTurn(
   }
 }
 
-/** The input is a string, or `{ "message": "..." }`. */
+/**
+ * The first message of the session: the input as a string, `{ "message": "..." }`, or
+ * `{ "messages": [...] }` with one user message. An eve session starts from one message, so a
+ * history fails with `invalid_input`.
+ */
 export function messageOf(input: unknown): string {
-  if (typeof input === "string" && input.trim()) return input;
-  const message = (input as { message?: unknown } | null)?.message;
-  if (typeof message === "string" && message.trim()) return message;
-  throw Object.assign(new Error('The input must be a string or { "message": "..." }.'), {
-    code: "invalid_input",
-  });
+  const messages = messagesOf(input);
+  const [first] = messages;
+  if (messages.length !== 1 || first?.role !== "user") {
+    throw new ToolCallError(
+      "invalid_input",
+      "An eve session starts from one user message: give the input as a string, { message } or { messages } with one user message.",
+    );
+  }
+  const text = textOf(first.content);
+  if (!text.trim()) {
+    throw new ToolCallError("invalid_input", "The input's message has no text.");
+  }
+  return text;
+}
+
+// The text of a message's content: a string, or the text of its text parts.
+function textOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => (part as { type?: unknown; text?: unknown })?.text)
+    .filter((text): text is string => typeof text === "string")
+    .join("\n");
 }
 
 function defaultOutput(turn: EveTurn): unknown {
