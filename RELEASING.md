@@ -281,6 +281,24 @@ On PyPI the constraint is stricter. `ratel-ai` floors `ratel-ai-telemetry>=0.1.3
 PEP 440 `>=0.1.3` does **not** admit `0.1.3rc1`, even with `--pre`. An RC of `sdk-py`
 therefore needs telemetry-py at **GA**, not at an RC.
 
+### Release order of the serve(agent) work
+
+The adapters' `serve`, `withRatel` and `fake` use `@ratel-ai/sdk/tools` and `ratel_ai.tools`,
+which first ship in `@ratel-ai/sdk` and `ratel-ai` **0.16.0**. Every adapter requires that
+version: the TS adapters through `SDK_ADAPTER_PEER_FLOOR` (`>=0.16.0 <1.0.0` at publish), the
+Python adapters through `ratel-ai>=0.16.0` in their `pyproject.toml`.
+`pin-adapter-sdk-peer.test.mjs` checks that the two floors agree. Release in this order, and
+wait for each publication to be on its registry before the next tag:
+
+1. **The SDKs:** `sdk-ts` and `sdk-py` at 0.16.0 (with `telemetry-ts` / `telemetry-py` first,
+   if their pins moved).
+2. **The adapters:** `vercel-ai-sdk`, `mastra`, `eve`, `openai-agents-ts`, `langgraph-ts`,
+   `claude-agent-sdk-ts` on npm, and `pydantic-ai-py`, `openai-agents-py`, `langgraph-py`,
+   `claude-agent-sdk-py` on PyPI. The eight new names need their
+   [first publication](#first-publication-of-the-serveagent-adapters) first.
+3. **The CLI:** `cli` at 0.4.0. Its `ratel init` writes entries that import the adapters, so
+   it goes last.
+
 ### Per-release flow (one unit at a time)
 
 1. **See what changed:** `node scripts/releasable.mjs` — pick the unit `$UNIT` to release.
