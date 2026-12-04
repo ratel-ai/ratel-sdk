@@ -32,6 +32,7 @@ export {
   currentRun,
   declareRunTools,
   type RunInfo,
+  recordToolCall,
   recordUsage,
   useRunFakes,
 } from "./scope.js";

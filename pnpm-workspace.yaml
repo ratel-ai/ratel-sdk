@@ -2,6 +2,9 @@ packages:
   - 'src/sdk/ts'
   - 'src/adapters/ts-vercel-ai-sdk'
   - 'src/adapters/ts-mastra'
+  - 'src/adapters/ts-eve'
+  - 'src/adapters/ts-openai-agents'
+  - 'src/adapters/ts-langgraph'
   - 'src/telemetry/ts'
   - 'src/rankers/ts'
   - 'src/cli/ts'
@@ -11,3 +14,5 @@ overrides:
   cross-spawn@7: ^7.1.0
   # CVE-2026-140009: ws before 8.23.0 (via @mastra/core). Remove when it resolves 8.23+.
   ws@8: ^8.23.0
+  # CVE-2026-112942: vite before 8.1.6 (via vitest). Remove when vitest resolves 8.1.6+.
+  vite@8: ^8.1.6

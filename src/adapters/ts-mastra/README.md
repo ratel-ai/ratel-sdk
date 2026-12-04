@@ -70,6 +70,33 @@ completed, without durations, and the last step's calls are not seen.
 The user's message is not sent unless you opt in: `mastra({ captureUserMessage: true })`. Needs an
 `@ratel-ai/sdk` with the turn scope; on an older SDK the adapter behaves as before.
 
+## Run the agent on Ratel: `serve`, `fake`, `withRatel`
+
+`serve(agent, { fakes })` is the entry point of an agent's image for Ratel's evals. It answers Ratel's run requests (`POST /ratel/run`) and applies each run's tool modes:
+
+| Mode        | What answers                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| `simulated` | the tool's fake. With none: Ratel's simulator in a Ratel sandbox, else `no_fake`         |
+| `recorded`  | the run's fixtures with the same arguments. Other arguments fail with `no_fixture`       |
+| `live`      | the tool                                                                                 |
+
+```ts
+// ratel.entry.ts: the eval entry, the only file with fakes
+import { fake, serve } from "@ratel-ai/mastra";
+import { supportAgent } from "./src/mastra/agents/support.js";
+import { refundOrder } from "./src/mastra/tools.js";
+
+await serve(supportAgent, {
+  fakes: [fake(refundOrder, ({ order_id }) => ({ order_id, status: "refunded" }))],
+});
+```
+
+- **`serve(agent, options)`** takes a Mastra `Agent`. Each run calls `agent.generate(messages)` on a copy of the agent whose tools take the run's modes and descriptions. The output is the structured `object` when there is one, else the `text`. The agent's `name` is its name in the catalog; `{ agent: "name" }` sets another one. The run's input is `{ messages }`, `{ message }` or a string. Options: `fakes`, `agent`, `port` (default `$PORT`, else 8080), `host`.
+- **`fake(tool, fn)`** answers a tool in mode `simulated`. `fn` gets the tool's input and returns its output, typed from the tool's `inputSchema` and `outputSchema`; a value in place of `fn` is the answer of every call. `fake("name", fn)` fakes a tool by its name.
+- **`withRatel(agent)`** returns a copy of the agent whose tools are in its Ratel catalog in production, with no fakes. The catalog goes out at the first call of one of its tools, and again when it changes.
+
+The name of a tool is its key in the agent's `tools` record. The run response lists the agent's tools in `declaredTools`. The package root loads no native code. `serve` and `withRatel` copy the agent with `Agent.__fork()` of `@mastra/core`. On an older `@mastra/core` with no `__fork` (before 1.25), `serve` sets the run's tools on the agent for the run and puts its own back after it, so its runs take turns: one run's tools and descriptions never reach another. `withRatel` wraps the tools of the agent itself.
+
 ## Limitations
 
 - **Single-message recall encoding.** A `MastraDBMessage` has no `tool` role: a completed call+result is one assistant message with `content.format: 2` and a single resolved `tool-invocation` part. The recall pair is therefore encoded as **one** assistant message (Mastra renders it to the model as an assistant tool-call followed by a tool result).

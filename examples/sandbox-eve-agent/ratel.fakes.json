@@ -1,0 +1,3 @@
+{
+  "refund_order": { "order_id": "A100", "status": "refunded", "simulated": true }
+}

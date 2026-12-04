@@ -1,0 +1,72 @@
+{
+  "name": "@ratel-ai/eve",
+  "version": "0.1.0-rc.0",
+  "description": "eve adapter for Ratel sandboxes: one auth line and the ratel-eve entry make an eve agent answer the Ratel run contract, with simulated and recorded tool modes through eve tool stubs.",
+  "private": false,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "ratel-eve": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./auth": {
+      "types": "./dist/auth.d.ts",
+      "default": "./dist/auth.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "license": "MIT",
+  "author": "Agentified",
+  "homepage": "https://github.com/ratel-ai/ratel-sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ratel-ai/ratel-sdk.git",
+    "directory": "src/adapters/ts-eve"
+  },
+  "bugs": {
+    "url": "https://github.com/ratel-ai/ratel-sdk/issues"
+  },
+  "keywords": [
+    "ratel",
+    "eve",
+    "sandbox",
+    "evals",
+    "framework-adapter",
+    "ai-agents"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "LICENSE.md",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src",
+    "test": "vitest run"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "peerDependencies": {
+    "@ratel-ai/sdk": "workspace:^",
+    "eve": "^1.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.13",
+    "@ratel-ai/sdk": "workspace:^",
+    "@types/node": "^24.0.0",
+    "eve": "1.0.2",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.5"
+  }
+}
