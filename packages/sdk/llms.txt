@@ -280,7 +280,10 @@ by it as it is; the others stay and are listed in `missing`), and
 `models.get(name, { fallback: { provider, model, settings } })` returns
 `{ name, provider, model, settings, version, source }`. Without a published copy and without a
 fallback, `get` throws `AgentConfigNotFoundError`. A failed check keeps the last good copy, and a
-404 (feature off for the project) serves the fallbacks. A model item never holds a key. The OTLP destination in `@ratel-ai/sdk/otel` derives `${baseUrl}/traces`
+404 (feature off for the project) serves the fallbacks. A model item never holds a key. The
+Python SDK has the same feature: `ratel(platform={"experimental_agent_config": True})`, then
+`r.platform.experimental_agent_config.prompts.get(name, variables=..., fallback=...)` and
+`.models.get(name, fallback={"provider": ..., "model": ...})`. The OTLP destination in `@ratel-ai/sdk/otel` derives `${baseUrl}/traces`
 and `${baseUrl}/logs` from the same settings; `RATEL_OTLP_ENDPOINT` and
 `RATEL_OTLP_LOGS_ENDPOINT` override them. The separate functions (`attach`, `ratelPlatform`,
 `attachIntentGraphSync`, `RatelPlatformClient` from `@ratel-ai/sdk/platform`) still work and read

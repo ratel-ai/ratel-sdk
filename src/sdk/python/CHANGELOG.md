@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- **Prompts and models from the Ratel Platform (experimental).** `ratel(platform={"experimental_agent_config": True})` fetches the prompts and models that the project publishes in the Catalog (`GET /v1/agent-config`, contract `protocol/agent-config/v1`) at start, then checks for a change with `If-None-Match` every 5 minutes (`poll_interval_ms`). `r.platform.experimental_agent_config.prompts.get(name, variables=..., fallback=...)` and `.models.get(name, fallback=...)` read the local copy synchronously and fall back to your values when the platform is unreachable or the item is not published. A failed check keeps the last good copy; a `404` (feature off for the project) serves the fallbacks. Same behavior as the TypeScript SDK. `RatelPlatformClient.agent_config.get(if_none_match=...)`, `experimental_create_agent_config` and `AgentConfigNotFoundError` are new, and `MockPlatform` serves the endpoint (`seed_prompt`, `seed_model`, `agent_config_enabled`).
+
 - **`User-Agent` on each request to Ratel.** The Platform client, the Tool Picker, intent graph sync and the `configure_telemetry` exporters send `ratel-sdk-python/<version> python/<major>.<minor>` (the exporters put it in front of their own token). A request to another host, such as S3, does not carry it.
 
 ## [0.15.0] - 2026-11-29

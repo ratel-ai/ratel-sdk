@@ -14,7 +14,7 @@ import pytest
 from ratel_ai import ExecutableTool, ratel
 from ratel_ai.platform import PlatformError, UrllibTransport
 from ratel_ai.platform.runtime import RetryOptions
-from ratel_ai.platform.testing import MockPlatform, MockToolPick
+from ratel_ai.platform.testing import ManualClock, MockPlatform, MockToolPick
 
 MOCK_BASE_URL = "https://mock.test/api/v1"
 
@@ -297,6 +297,7 @@ async def test_ready_never_raises() -> None:
             "transport": _Offline(),
             "definitions": True,
             "intent_graph": {"on_error": lambda _error: None},
+            "experimental_agent_config": True,
             "events": {"retry": RetryOptions(max_attempts=1), "warn_on_failure": False},
         }
     )
@@ -304,7 +305,132 @@ async def test_ready_never_raises() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         await r.platform.ready()
+        assert r.platform.experimental_agent_config.status == "error"
         await r.platform.close()
+
+
+# — experimental_agent_config ————————————————————————————————————————————————————
+
+
+def _seed_support_agent(mock: MockPlatform) -> None:
+    mock.seed_prompt(
+        {
+            "name": "support-agent",
+            "text": "You are the support agent for {{company}}.",
+            "version": 3,
+        }
+    )
+    mock.seed_model(
+        {
+            "name": "support-agent",
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "settings": {"temperature": 0.2},
+            "version": 2,
+        }
+    )
+
+
+def _agent_config_gets(mock: MockPlatform) -> int:
+    return sum(1 for request in mock.requests if request.url.endswith("/agent-config"))
+
+
+async def test_agent_config_fetches_and_ready_waits_for_the_first_fetch(
+    mock: MockPlatform,
+) -> None:
+    _seed_support_agent(mock)
+
+    class _Slow:
+        """The mock, 20 ms late: ready() must wait for the fetch, not race it."""
+
+        async def send(self, request: Any) -> Any:
+            await asyncio.sleep(0.02)
+            return await mock.send(request)
+
+    r = ratel(
+        platform={
+            **_platform(mock, events=False, experimental_agent_config=True),
+            "transport": _Slow(),
+        }
+    )
+
+    await r.platform.ready()
+    config = r.platform.experimental_agent_config
+
+    assert [request.url for request in mock.requests] == [f"{MOCK_BASE_URL}/agent-config"]
+    prompt = config.prompts.get("support-agent", variables={"company": "Acme"}, fallback="Local.")
+    assert (prompt.text, prompt.version, prompt.source) == (
+        "You are the support agent for Acme.",
+        3,
+        "platform",
+    )
+    model = config.models.get("support-agent")
+    assert (model.provider, model.model, model.settings, model.source) == (
+        "anthropic",
+        "claude-opus-5-5",
+        {"temperature": 0.2},
+        "platform",
+    )
+    await r.platform.close()
+
+
+async def test_agent_config_is_off_by_default(mock: MockPlatform) -> None:
+    _seed_support_agent(mock)
+    r = ratel(platform=_platform(mock, events=False))
+
+    await r.platform.ready()
+    config = r.platform.experimental_agent_config
+
+    assert mock.requests == []
+    assert config.status == "off"
+    prompt = config.prompts.get("support-agent", fallback="Local {{company}}.")
+    assert (prompt.text, prompt.missing, prompt.version, prompt.source) == (
+        "Local {{company}}.",
+        ("company",),
+        None,
+        "fallback",
+    )
+    assert config.prompts.list() == []
+    assert await config.refresh() is False
+    await r.platform.close()
+
+
+async def test_agent_config_polls_with_its_tuning_and_close_stops_it(mock: MockPlatform) -> None:
+    _seed_support_agent(mock)
+    clock = ManualClock()
+    r = ratel(
+        platform=_platform(
+            mock,
+            events=False,
+            experimental_agent_config={"poll_interval_ms": 60_000, "sleep": clock.sleep},
+        )
+    )
+    await r.platform.ready()
+
+    mock.seed_prompt({"name": "support-agent", "text": "New.", "version": 4})
+    await clock.advance(60)
+    assert _agent_config_gets(mock) == 2
+    assert r.platform.experimental_agent_config.prompts.get("support-agent").text == "New."
+
+    await r.platform.close()
+    await clock.advance(600)
+    assert _agent_config_gets(mock) == 2
+    assert r.platform.experimental_agent_config.status == "closed"
+
+
+def test_agent_config_made_before_the_loop_starts_on_ready() -> None:
+    mock = MockPlatform()
+    _seed_support_agent(mock)
+    r = ratel(platform=_platform(mock, events=False, experimental_agent_config=True))
+    assert r.platform.experimental_agent_config.status == "pending"
+
+    async def main() -> None:
+        assert mock.requests == []
+        await r.platform.ready()
+        assert r.platform.experimental_agent_config.prompts.get("support-agent").version == 3
+        await r.platform.close()
+
+    asyncio.run(main())
 
 
 _NO_PLATFORM_SCRIPT = """

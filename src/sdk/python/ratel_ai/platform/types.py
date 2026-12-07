@@ -16,6 +16,13 @@ from typing import Any, Literal, TypedDict, Union
 
 __all__ = [
     "JOB_STATUSES",
+    "AgentConfigFresh",
+    "AgentConfigModel",
+    "AgentConfigNotModified",
+    "AgentConfigPrompt",
+    "AgentConfigResponse",
+    "AgentConfigResult",
+    "AgentConfigSettingValue",
     "SIGNAL_KINDS",
     "SKILL_FIELDS",
     "SKILL_STATUSES",
@@ -175,6 +182,97 @@ class RuntimeCatalogOverridesNotModified:
 RuntimeCatalogOverridesResult = Union[
     RuntimeCatalogOverridesFresh, RuntimeCatalogOverridesNotModified
 ]
+
+# — agent config (protocol/agent-config/v1, experimental preview) ——————————————
+
+#: The value of one model setting: the model call takes it as it is.
+AgentConfigSettingValue = Union[bool, int, float, str]
+
+
+class AgentConfigPrompt(TypedDict):
+    """One published prompt as it crosses the wire.
+
+    Attributes:
+        id: Equal to ``name``.
+        name: Kebab-case: the name the agent asks for.
+        description: What the prompt is for, as written in the console.
+        text: The prompt with its ``{{name}}`` variables, not rendered.
+        variables: The variables of ``text``, each one time, in first-appearance order.
+        version: The counter of the prompt: each edit, publish and archive moves it.
+    """
+
+    id: str
+    name: str
+    description: str
+    text: str
+    variables: list[str]
+    version: int
+
+
+class AgentConfigModel(TypedDict):
+    """One published model setting as it crosses the wire. It never holds a credential.
+
+    Attributes:
+        id: Equal to ``name``.
+        name: Kebab-case: the name the agent asks for.
+        description: What the model setting is for, as written in the console.
+        provider: A provider id such as ``anthropic`` or ``openai``.
+        model: The model id of the provider.
+        settings: The settings of the model call, such as ``temperature``.
+        version: The counter of the model setting.
+    """
+
+    id: str
+    name: str
+    description: str
+    provider: str
+    model: str
+    settings: dict[str, AgentConfigSettingValue]
+    version: int
+
+
+class AgentConfigResponse(TypedDict):
+    """The ``GET /agent-config`` 200 body.
+
+    Attributes:
+        configVersion: The bare hex of the strong ETag.
+        prompts: The published prompts.
+        models: The published model settings.
+    """
+
+    configVersion: str
+    prompts: list[AgentConfigPrompt]
+    models: list[AgentConfigModel]
+
+
+@dataclass(frozen=True)
+class AgentConfigFresh:
+    """A fresh agent config and its cache validator.
+
+    Attributes:
+        etag: The strong ``ETag`` to send back as ``if_none_match``, or `None`.
+        body: The checked body, with only the fields this SDK knows.
+        status: Always ``200``.
+    """
+
+    etag: str | None
+    body: AgentConfigResponse
+    status: Literal[200] = 200
+
+
+@dataclass(frozen=True)
+class AgentConfigNotModified:
+    """The cached agent config is still current (``304``).
+
+    Attributes:
+        status: Always ``304``.
+    """
+
+    status: Literal[304] = 304
+
+
+#: The outcomes of the conditional agent-config pull.
+AgentConfigResult = Union[AgentConfigFresh, AgentConfigNotModified]
 
 # — managed skills (write surface) ————————————————————————————————————————
 

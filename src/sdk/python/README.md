@@ -416,8 +416,9 @@ await r.platform.ready()  # the first definitions pull and intent graph load end
 ```
 
 `r.platform` has `skills`, `suggestions`, `intents`, `jobs` and `runtime_catalog` (the management
-clients), `tool_picker`, and the lifecycle methods `status()`, `verify()`, `ready()`, `flush()`,
-`close()` and `refresh_definitions()`. Do not set `method` or `retrieve_fn` with `tool_picker`:
+clients), `tool_picker`, `experimental_agent_config` (see
+[Prompts and models](#prompts-and-models-experimental)), and the lifecycle methods `status()`,
+`verify()`, `ready()`, `flush()`, `close()` and `refresh_definitions()`. Do not set `method` or `retrieve_fn` with `tool_picker`:
 `ratel()` raises. `ratel(platform=...)` returns a `Ratel[RatelPlatformRuntime]`, so a type checker knows
 that `r.platform` is set. `ratel()` returns a `Ratel[None]`.
 
@@ -429,6 +430,66 @@ most `queue_capacity`, default 1,024, oldest dropped first). The features then s
 awaited `r.platform` call: `ready()`, `flush()`, `verify()`, `refresh_definitions()` or `close()`. That
 call replays the held events. In that case, call `await r.platform.ready()` one time inside the loop,
 at startup. The features stay on the loop that they started on.
+
+### Prompts and models (experimental)
+
+A project keeps the **prompts** of its agent (system prompt text with `{{name}}` variables) and its
+**models** (provider, model id and settings) in the Catalog of the Ratel Platform. People edit and
+publish them in the console. `platform["experimental_agent_config"]` makes the agent read the
+published ones: one fetch at start, then a conditional GET (`If-None-Match`) every 5 minutes. Each
+read is synchronous and sends no request. Your code always passes a fallback, so the agent works
+when the platform is unreachable or the item is not published:
+
+```python
+from ratel_ai import ratel
+
+r = ratel(platform={"experimental_agent_config": True})  # or {"poll_interval_ms": 60_000}
+await r.platform.ready()  # the first fetch ended, with success or not
+config = r.platform.experimental_agent_config
+
+# On each request:
+prompt = config.prompts.get(
+    "support-agent",
+    variables={"company": "Acme"},
+    fallback="You are the support agent for {{company}}.",
+)
+model = config.models.get(
+    "support-agent",
+    fallback={"provider": "anthropic", "model": "claude-opus-5-5", "settings": {"temperature": 0.2}},
+)
+# prompt: ExperimentalPrompt(name, text, variables, missing, version, source="platform" | "fallback")
+# model:  ExperimentalModel(name, provider, model, settings, version, source)
+# A model item never holds a key: build the client with your own key.
+```
+
+- `prompts.get(name, variables=..., fallback=...)` renders the published prompt, else `fallback`,
+  by one rule: each `{{name}}` (white space inside the braces is allowed; a name is a letter or
+  `_`, then letters, digits or `_`) that has a value is replaced by the value as it is. A value is
+  never read as a template again. A variable without a value stays as written and is listed in
+  `missing`; extra values are ignored. `version` is the published version, or `None` for the
+  fallback.
+- `models.get(name, fallback=...)` returns the published model, else the fallback
+  `{"provider", "model", "settings"?}`. The published settings are used as a whole, never merged
+  with the fallback's.
+- With no published copy and no `fallback`, `get` raises `AgentConfigNotFoundError` (a
+  `LookupError` with `kind` and `item_name`, from `ratel_ai.platform.runtime`).
+- `prompts.list()` and `models.list()` return copies of the published items (empty until the
+  first fetch succeeds). `status` is `pending`, `ok`, `error`, `disabled`, `off` or `closed`;
+  `config_version` names the copy in use. `await refresh()` fetches now and returns `True` when
+  the copy changed.
+- A failed fetch (network, 401, 403, 5xx, or a body the SDK cannot read) keeps the last good copy
+  and retries after 15 s, then 30 s, and so on up to the poll interval. `on_error` receives the
+  first `PlatformError` of each run of failures (default: one `RuntimeWarning`). A `404` means the
+  feature is off for the project: the SDK drops its copy, serves the fallbacks and keeps checking.
+  Nothing raises from the poll.
+- Without `experimental_agent_config`, `r.platform.experimental_agent_config` still exists: it
+  sends no request and serves the fallbacks (`status == "off"`).
+- The fetches run on the event loop, like the other features: made before the loop runs, the first
+  fetch starts on the first awaited `r.platform` call, so call `await r.platform.ready()` at
+  startup. `r.platform.close()` stops the timer. The wire contract is
+  [`protocol/agent-config/v1`](../../../protocol/agent-config/v1/README.md).
+
+This API may change without a major-version bump.
 
 ### Platform settings
 
@@ -443,6 +504,7 @@ Each Platform feature resolves its key and URL in one place (`resolve_platform_c
 | `platform["definitions"]` | — | off |
 | `platform["intent_graph"]` | `RATEL_PLATFORM_INTENT_GRAPH=off` turns it off (deprecated: `RATEL_CLOUD_INTENT_GRAPH`) | off |
 | `platform["tool_picker"]` | — | off (`True` means `"precise"`) |
+| `platform["experimental_agent_config"]` | — | off (`poll_interval_ms` default 300000, minimum 15000) |
 | `platform["source_id"]` | — | the runtime's event source id |
 | `platform["timeout"]` | — | the default of each feature (30 s for most requests) |
 | `endpoint` of `configure_telemetry` | `RATEL_OTLP_ENDPOINT` | `${base_url}/traces` |
@@ -482,8 +544,8 @@ standard library only:
 
 | Import | What it holds |
 | --- | --- |
-| `ratel_ai.platform` | `RatelPlatformClient` (catalog writes, intent analysis, suggestion review over the v1 HTTP API), `resolve_platform_config`, `PlatformError` and the transports |
-| `ratel_ai.platform.runtime` | Runtime attachment: `attach`, `attach_intent_graph_sync`, `ratel_platform` |
+| `ratel_ai.platform` | `RatelPlatformClient` (catalog writes, intent analysis, suggestion review over the v1 HTTP API, and `agent_config.get(if_none_match=...)`, the low-level pull of the prompts and models), `resolve_platform_config`, `PlatformError` and the transports |
+| `ratel_ai.platform.runtime` | Runtime attachment: `attach`, `attach_intent_graph_sync`, `ratel_platform`, and `experimental_create_agent_config` (the prompts and models) |
 | `ratel_ai.platform.testing` | `MockPlatform`, an in-process fake of the Platform API, and `ManualClock` |
 
 ### Runtime events and catalog snapshots
@@ -605,8 +667,9 @@ assert mock.runtime_events
 
 It records `requests`, `received_event_batches`, `runtime_events`, `received_snapshots`,
 `catalog_snapshots`, `intent_graphs` and `tool_picks`. Seed it with
-`seed_runtime_catalog_override`, `seed_intent_graph` and `seed_tool_ranking`, script failures with
-`script_responses`, and add routes with `add_route`.
+`seed_runtime_catalog_override`, `seed_intent_graph`, `seed_tool_ranking`, `seed_prompt` and
+`seed_model` (`GET /agent-config`; set `agent_config_enabled = False` for the 404 of a project
+with the feature off), script failures with `script_responses`, and add routes with `add_route`.
 
 ## Retrieval experiments (experimental)
 

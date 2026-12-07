@@ -24,14 +24,18 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Union, cast
+from typing import Any, Callable, TypedDict, Union, cast
 from urllib.parse import parse_qsl, urlsplit
 
+from .prompt_template import prompt_variables
 from .transport import TransportRequest, TransportResponse
 from .types import (
     SKILL_STATUSES,
     SUGGESTION_STATUSES,
     SUGGESTION_TYPES,
+    AgentConfigModel,
+    AgentConfigPrompt,
+    AgentConfigSettingValue,
     AnalyzeResult,
     Catalog,
     CatalogV2,
@@ -50,6 +54,8 @@ __all__ = [
     "MockPlatform",
     "MockHandler",
     "MockIntentGraph",
+    "MockModelSeed",
+    "MockPromptSeed",
     "MockRequest",
     "MockToolPick",
     "ScriptedResponse",
@@ -114,6 +120,49 @@ class MockToolPick:
     top_k: int
 
 
+class _PromptSeedRequired(TypedDict):
+    name: str
+    text: str
+
+
+class MockPromptSeed(_PromptSeedRequired, total=False):
+    """A prompt for `MockPlatform.seed_prompt`: the published copy.
+
+    Attributes:
+        name: The kebab-case name.
+        text: The text with its ``{{name}}`` variables.
+        description: Default ``""``.
+        version: Default 1. Move it on each change, as the platform does: the
+            ETag hashes the versions.
+    """
+
+    description: str
+    version: int
+
+
+class _ModelSeedRequired(TypedDict):
+    name: str
+    provider: str
+    model: str
+
+
+class MockModelSeed(_ModelSeedRequired, total=False):
+    """A model for `MockPlatform.seed_model`: the published copy.
+
+    Attributes:
+        name: The kebab-case name.
+        provider: The provider id, e.g. ``"anthropic"``.
+        model: The model id of the provider.
+        description: Default ``""``.
+        settings: Default ``{}``.
+        version: Default 1. Move it on each change, as the platform does.
+    """
+
+    description: str
+    settings: dict[str, AgentConfigSettingValue]
+    version: int
+
+
 #: A route handler: it receives the parsed request and returns the response.
 MockHandler = Callable[[MockRequest], TransportResponse]
 
@@ -147,6 +196,8 @@ class MockPlatform:
         intent_graphs: The stored intent graphs by source id, from ``PUT /intent-graph``
             or `seed_intent_graph`.
         tool_picks: The requests that ``POST /tools/pick`` received, in arrival order.
+        agent_config_enabled: `False` answers ``GET /agent-config`` with 404, as the
+            platform does while the feature is off for the project.
     """
 
     def __init__(
@@ -175,6 +226,9 @@ class MockPlatform:
         self.catalog_snapshots: list[dict[str, Any]] = []
         self.intent_graphs: dict[str, MockIntentGraph] = {}
         self.tool_picks: list[MockToolPick] = []
+        self.agent_config_enabled = True
+        self._agent_prompts: dict[str, AgentConfigPrompt] = {}
+        self._agent_models: dict[str, AgentConfigModel] = {}
         self._tool_ranking: list[tuple[str, float]] | None = None
         self._scripts: dict[tuple[str, str], deque[ScriptedResponse]] = {}
         self._now = now if now is not None else _utc_now
@@ -348,6 +402,52 @@ class MockPlatform:
         """Remove every runtime-catalog override."""
         self._runtime_catalog_overrides.clear()
 
+    def seed_prompt(self, seed: MockPromptSeed) -> AgentConfigPrompt:
+        """Publish or replace one prompt of ``GET /agent-config``.
+
+        Args:
+            seed: The prompt.
+
+        Returns:
+            The prompt as the endpoint serves it.
+        """
+        prompt: AgentConfigPrompt = {
+            "id": seed["name"],
+            "name": seed["name"],
+            "description": seed.get("description", ""),
+            "text": seed["text"],
+            "variables": prompt_variables(seed["text"]),
+            "version": seed.get("version", 1),
+        }
+        self._agent_prompts[seed["name"]] = prompt
+        return prompt
+
+    def seed_model(self, seed: MockModelSeed) -> AgentConfigModel:
+        """Publish or replace one model of ``GET /agent-config``.
+
+        Args:
+            seed: The model.
+
+        Returns:
+            The model as the endpoint serves it.
+        """
+        model: AgentConfigModel = {
+            "id": seed["name"],
+            "name": seed["name"],
+            "description": seed.get("description", ""),
+            "provider": seed["provider"],
+            "model": seed["model"],
+            "settings": dict(seed.get("settings", {})),
+            "version": seed.get("version", 1),
+        }
+        self._agent_models[seed["name"]] = model
+        return model
+
+    def clear_agent_config(self) -> None:
+        """Unpublish every prompt and model."""
+        self._agent_prompts.clear()
+        self._agent_models.clear()
+
     def seed_intent_graph(self, source_id: str, graph: Mapping[str, Any]) -> MockIntentGraph:
         """Store an intent graph for ``source_id``, as if a runtime had pushed it.
 
@@ -390,6 +490,7 @@ class MockPlatform:
             ("POST", r"/intents/([^/]+)/suggest", self._suggest_intent),
             ("GET", r"/jobs/([^/]+)", self._get_job),
             ("GET", r"/runtime-catalog/overrides", self._get_runtime_catalog_overrides),
+            ("GET", r"/agent-config", self._get_agent_config),
             ("POST", r"/events", self._receive_events),
             ("PUT", r"/catalog/snapshot", self._receive_snapshot),
             ("GET", r"/intent-graph", self._get_intent_graph),
@@ -829,6 +930,33 @@ class MockPlatform:
         if if_none_match_matches(request.headers.get("if-none-match"), headers["etag"]):
             return TransportResponse(status=304, headers=headers, body=b"")
         return json_response(body, headers=headers)
+
+    # — agent config ————————————————————————————————————————————————————————
+
+    def _get_agent_config(self, request: MockRequest) -> TransportResponse:
+        """Serve the published prompts and models under the platform's config version.
+
+        The config version is the SHA-256 of the sorted ``kind:id:version`` lines of
+        the published items.
+        """
+        if not self.agent_config_enabled:
+            message = "Agent config is off for this project."
+            return json_response({"error": {"code": "not_found", "message": message}}, status=404)
+        prompts = [self._agent_prompts[name] for name in sorted(self._agent_prompts)]
+        models = [self._agent_models[name] for name in sorted(self._agent_models)]
+        lines = sorted(
+            [f"prompt:{p['id']}:{p['version']}" for p in prompts]
+            + [f"model:{m['id']}:{m['version']}" for m in models],
+            key=lambda line: line.encode("utf-8"),
+        )
+        config_version = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+        headers = {"etag": f'"{config_version}"', "cache-control": "no-cache"}
+        if if_none_match_matches(request.headers.get("if-none-match"), headers["etag"]):
+            return TransportResponse(status=304, headers=headers, body=b"")
+        return json_response(
+            {"configVersion": config_version, "prompts": prompts, "models": models},
+            headers=headers,
+        )
 
     # — runtime events and catalog snapshots ——————————————————————————————————
 
