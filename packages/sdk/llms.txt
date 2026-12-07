@@ -266,11 +266,21 @@ platform. With no `platform` option, no platform code runs and no request leaves
 snapshots, default on, `RATEL_PLATFORM_EVENTS=off` turns events off), `definitions`
 (platform-owned Retrieval descriptions, default off), `intentGraph` (intent graph sync and
 adaptive ranking with it, default off, `RATEL_PLATFORM_INTENT_GRAPH=off` turns it off) and
-`toolPicker` (`true` or a mode, default off; do not combine it with `method` or `retrieveFn`).
+`toolPicker` (`true` or a mode, default off; do not combine it with `method` or `retrieveFn`)
+and `experimentalAgentConfig` (experimental, default off; `true` or `{ pollIntervalMs }`).
 `ratel()` throws when `platform` is set and no key resolves. `r.platform` (the same object on
 every `adaptTo` view) holds the management clients (`skills`, `suggestions`, `intents`, `jobs`,
-`runtimeCatalog`), `toolPicker`, and `status()`, `verify()`, `ready()`, `flush()`, `close()`,
-`refreshDefinitions()`. The OTLP destination in `@ratel-ai/sdk/otel` derives `${baseUrl}/traces`
+`runtimeCatalog`), `toolPicker`, `experimentalAgentConfig`, and `status()`, `verify()`,
+`ready()`, `flush()`, `close()`, `refreshDefinitions()`. `experimentalAgentConfig` reads the
+prompts and models the project publishes in the Catalog (`GET /v1/agent-config`, contract
+`protocol/agent-config/v1`): one fetch at start, then a conditional GET every 5 minutes, and
+synchronous reads from the local copy: `prompts.get(name, { variables, fallback })` returns
+`{ name, text, variables, missing, version, source }` (each `{{name}}` with a value is replaced
+by it as it is; the others stay and are listed in `missing`), and
+`models.get(name, { fallback: { provider, model, settings } })` returns
+`{ name, provider, model, settings, version, source }`. Without a published copy and without a
+fallback, `get` throws `AgentConfigNotFoundError`. A failed check keeps the last good copy, and a
+404 (feature off for the project) serves the fallbacks. A model item never holds a key. The OTLP destination in `@ratel-ai/sdk/otel` derives `${baseUrl}/traces`
 and `${baseUrl}/logs` from the same settings; `RATEL_OTLP_ENDPOINT` and
 `RATEL_OTLP_LOGS_ENDPOINT` override them. The separate functions (`attach`, `ratelPlatform`,
 `attachIntentGraphSync`, `RatelPlatformClient` from `@ratel-ai/sdk/platform`) still work and read

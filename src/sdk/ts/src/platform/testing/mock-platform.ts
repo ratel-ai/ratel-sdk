@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
+import { promptVariables } from "../prompt-template.js";
 import type {
+  AgentConfigModel,
+  AgentConfigPrompt,
+  AgentConfigSettingValue,
   AnalyzeResult,
   Catalog,
   CatalogV2,
@@ -61,6 +65,29 @@ export interface MockToolPick {
   topK: number;
 }
 
+/** A prompt for {@link MockPlatform.seedPrompt}: the published copy, with defaults. */
+export interface MockPromptSeed {
+  name: string;
+  text: string;
+  /** Default `""`. */
+  description?: string;
+  /** Default 1. Move it on each change, as the platform does: the ETag hashes the versions. */
+  version?: number;
+}
+
+/** A model for {@link MockPlatform.seedModel}: the published copy, with defaults. */
+export interface MockModelSeed {
+  name: string;
+  provider: string;
+  model: string;
+  /** Default `""`. */
+  description?: string;
+  /** Default `{}`. */
+  settings?: Record<string, AgentConfigSettingValue>;
+  /** Default 1. Move it on each change, as the platform does: the ETag hashes the versions. */
+  version?: number;
+}
+
 /** A row in the mock's recurring-ask ledger. */
 interface QueryIntentRow {
   id: string;
@@ -105,6 +132,10 @@ export class MockPlatform {
   readonly intentGraphs = new Map<string, MockIntentGraph>();
   /** Requests received on `POST /tools/pick`, in arrival order. */
   readonly toolPicks: MockToolPick[] = [];
+  /** `false` answers `GET /agent-config` with 404, as the platform does while the feature is off. */
+  agentConfigEnabled = true;
+  private readonly agentPrompts = new Map<string, AgentConfigPrompt>();
+  private readonly agentModels = new Map<string, AgentConfigModel>();
 
   constructor(options: MockPlatformOptions = {}) {
     this.apiKey = options.apiKey ?? "rtl_test_key";
@@ -128,6 +159,41 @@ export class MockPlatform {
   /** Remove every seeded runtime-catalog override. */
   clearRuntimeCatalogOverrides(): void {
     this.runtimeCatalogOverrides.clear();
+  }
+
+  /** Publish or replace one prompt of `GET /agent-config`. */
+  seedPrompt(seed: MockPromptSeed): AgentConfigPrompt {
+    const prompt: AgentConfigPrompt = {
+      id: seed.name,
+      name: seed.name,
+      description: seed.description ?? "",
+      text: seed.text,
+      variables: promptVariables(seed.text),
+      version: seed.version ?? 1,
+    };
+    this.agentPrompts.set(seed.name, prompt);
+    return prompt;
+  }
+
+  /** Publish or replace one model of `GET /agent-config`. */
+  seedModel(seed: MockModelSeed): AgentConfigModel {
+    const model: AgentConfigModel = {
+      id: seed.name,
+      name: seed.name,
+      description: seed.description ?? "",
+      provider: seed.provider,
+      model: seed.model,
+      settings: { ...(seed.settings ?? {}) },
+      version: seed.version ?? 1,
+    };
+    this.agentModels.set(seed.name, model);
+    return model;
+  }
+
+  /** Unpublish every prompt and model. */
+  clearAgentConfig(): void {
+    this.agentPrompts.clear();
+    this.agentModels.clear();
   }
 
   private nextId(prefix: string): string {
@@ -231,6 +297,7 @@ export class MockPlatform {
     if (path === "/runtime-catalog/overrides" && method === "GET") {
       return this.getRuntimeCatalogOverrides(headers);
     }
+    if (path === "/agent-config" && method === "GET") return this.getAgentConfig(headers);
     if (path === "/skills" && method === "POST")
       return this.createSkill(body as unknown as NewSkillInput);
     if (path === "/skills/import" && method === "POST")
@@ -348,6 +415,33 @@ export class MockPlatform {
       return new Response(null, { status: 304, headers: responseHeaders });
     }
     return Response.json(body, { headers: responseHeaders });
+  }
+
+  /**
+   * The published prompts and models under the platform's config version: the SHA-256 of the
+   * sorted `kind:id:version` lines of the published items.
+   */
+  private getAgentConfig(headers: Headers): Response {
+    if (!this.agentConfigEnabled) {
+      return Response.json(
+        { error: { code: "not_found", message: "Agent config is off for this project." } },
+        { status: 404 },
+      );
+    }
+    const byName = <T extends { name: string }>(items: Iterable<T>): T[] =>
+      [...items].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const prompts = byName(this.agentPrompts.values());
+    const models = byName(this.agentModels.values());
+    const lines = [
+      ...prompts.map((p) => `prompt:${p.id}:${p.version}`),
+      ...models.map((m) => `model:${m.id}:${m.version}`),
+    ].sort((a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "utf8")));
+    const configVersion = createHash("sha256").update(lines.join("\n"), "utf8").digest("hex");
+    const responseHeaders = { etag: `"${configVersion}"`, "cache-control": "no-cache" };
+    if (ifNoneMatchMatches(headers.get("if-none-match"), responseHeaders.etag)) {
+      return new Response(null, { status: 304, headers: responseHeaders });
+    }
+    return Response.json({ configVersion, prompts, models }, { headers: responseHeaders });
   }
 
   /* — catalog ————————————————————————————————————————————————————————————— */

@@ -1,4 +1,12 @@
-import { type Ratel, type RatelConfig, type RatelPlatformRuntime, ratel } from "../index.js";
+import {
+  type ExperimentalAgentConfig,
+  type ExperimentalModel,
+  type ExperimentalPrompt,
+  type Ratel,
+  type RatelConfig,
+  type RatelPlatformRuntime,
+  ratel,
+} from "../index.js";
 import { referenceAdapter } from "../testkit/reference-adapter.js";
 
 type Equal<A, B> =
@@ -32,3 +40,23 @@ assertType<Equal<typeof wide.platform, RatelPlatformRuntime | undefined>>();
 // The platform option takes `true` or an object, and nothing else.
 // @ts-expect-error `platform: false` is not a valid option: omit it
 ratel({ platform: false });
+
+// ⚠️ Experimental: the agent config is on every `r.platform`, on or off.
+const withAgentConfig = ratel({
+  platform: { apiKey: "rtl_k", experimentalAgentConfig: { pollIntervalMs: 60_000 } },
+});
+assertType<
+  Equal<typeof withAgentConfig.platform.experimentalAgentConfig, ExperimentalAgentConfig>
+>();
+const { prompts, models } = withPlatform.platform.experimentalAgentConfig;
+assertType<Equal<ReturnType<typeof prompts.get>, ExperimentalPrompt>>();
+assertType<Equal<ReturnType<typeof models.get>, ExperimentalModel>>();
+prompts.get("support-agent", { variables: { company: "Acme" }, fallback: "Hi {{company}}." });
+models.get("support-agent", { fallback: { provider: "anthropic", model: "claude-opus-5-5" } });
+// @ts-expect-error a variable value is a string
+prompts.get("support-agent", { variables: { count: 3 } });
+// @ts-expect-error a model fallback needs a model id
+models.get("support-agent", { fallback: { provider: "anthropic" } });
+ratel({ platform: { apiKey: "rtl_k", experimentalAgentConfig: true } });
+// @ts-expect-error the option is a boolean or an object
+ratel({ platform: { apiKey: "rtl_k", experimentalAgentConfig: "on" } });

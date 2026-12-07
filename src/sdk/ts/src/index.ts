@@ -133,6 +133,25 @@ export type {
   RatelPlatformIntentGraphOptions,
   RatelPlatformRuntime,
 } from "./platform/ratel-platform.js";
+// ⚠️ Experimental: the published prompts and models of `r.platform.experimentalAgentConfig`.
+export type {
+  ExperimentalAgentConfig,
+  ExperimentalAgentConfigOptions,
+  ExperimentalAgentConfigSource,
+  ExperimentalAgentConfigStatus,
+  ExperimentalModel,
+  ExperimentalModelFallback,
+  ExperimentalModelGetOptions,
+  ExperimentalModels,
+  ExperimentalPrompt,
+  ExperimentalPromptGetOptions,
+  ExperimentalPrompts,
+} from "./platform/runtime/agent-config.js";
+export type {
+  AgentConfigModel,
+  AgentConfigPrompt,
+  AgentConfigSettingValue,
+} from "./platform/types.js";
 // The framework-adapter SPI and factory (ADR-0013): `ratel(config).adaptTo(adapter)`.
 export type {
   AdaptedBase,

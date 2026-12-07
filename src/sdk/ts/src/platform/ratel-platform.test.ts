@@ -301,12 +301,126 @@ describe("ratel({ platform })", () => {
         fetch: failing,
         definitions: true,
         intentGraph: true,
+        experimentalAgentConfig: true,
         events: { retry: { maxAttempts: 1 }, warnOnFailure: false },
       },
     });
 
     await expect(r.platform.ready()).resolves.toBeUndefined();
+    expect(r.platform.experimentalAgentConfig.status).toBe("error");
     await r.platform.close();
+  });
+});
+
+describe("ratel({ platform: { experimentalAgentConfig } })", () => {
+  function seeded(): ReturnType<typeof recordingPlatform> {
+    const platform = recordingPlatform();
+    platform.mock.seedPrompt({
+      name: "support-agent",
+      text: "You are the support agent for {{company}}.",
+      version: 3,
+    });
+    platform.mock.seedModel({
+      name: "support-agent",
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      settings: { temperature: 0.2 },
+      version: 2,
+    });
+    return platform;
+  }
+
+  it("fetches the prompts and models, and ready() waits for the first fetch", async () => {
+    const { mock, requests, fetch } = seeded();
+    // 20 ms late: ready() must wait for the fetch, not race it.
+    const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return fetch(input, init);
+    }) as typeof fetch;
+    const r = ratel({
+      platform: {
+        apiKey: mock.apiKey,
+        baseUrl: BASE_URL,
+        fetch: slow,
+        events: false,
+        experimentalAgentConfig: true,
+      },
+    });
+
+    await r.platform.ready();
+    const { prompts, models } = r.platform.experimentalAgentConfig;
+
+    expect(requests).toEqual([`GET ${BASE_URL}/agent-config`]);
+    expect(
+      prompts.get("support-agent", { variables: { company: "Acme" }, fallback: "Local." }),
+    ).toMatchObject({
+      text: "You are the support agent for Acme.",
+      version: 3,
+      source: "platform",
+    });
+    expect(models.get("support-agent")).toMatchObject({
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      settings: { temperature: 0.2 },
+      source: "platform",
+    });
+    expect(r.adaptTo(referenceAdapter()).platform.experimentalAgentConfig).toBe(
+      r.platform.experimentalAgentConfig,
+    );
+    await r.platform.close();
+  });
+
+  it("is off by default: no request, and fallbacks only", async () => {
+    const { mock, requests, fetch } = seeded();
+    const r = ratel({
+      platform: { apiKey: mock.apiKey, baseUrl: BASE_URL, fetch, events: false },
+    });
+
+    await r.platform.ready();
+    const config = r.platform.experimentalAgentConfig;
+
+    expect(requests).toEqual([]);
+    expect(config.status).toBe("off");
+    expect(config.prompts.get("support-agent", { fallback: "Local {{company}}." })).toEqual({
+      name: "support-agent",
+      text: "Local {{company}}.",
+      variables: ["company"],
+      missing: ["company"],
+      version: null,
+      source: "fallback",
+    });
+    expect(config.prompts.list()).toEqual([]);
+    await expect(config.refresh()).resolves.toBe(false);
+    await r.platform.close();
+  });
+
+  it("checks again every pollIntervalMs, and close() stops it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { mock, requests, fetch } = seeded();
+      const r = ratel({
+        platform: {
+          apiKey: mock.apiKey,
+          baseUrl: BASE_URL,
+          fetch,
+          events: false,
+          experimentalAgentConfig: { pollIntervalMs: 60_000 },
+        },
+      });
+      await r.platform.ready();
+
+      mock.seedPrompt({ name: "support-agent", text: "New.", version: 4 });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(requests).toHaveLength(2);
+      expect(r.platform.experimentalAgentConfig.prompts.get("support-agent").text).toBe("New.");
+
+      await r.platform.close();
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(requests).toHaveLength(2);
+      expect(r.platform.experimentalAgentConfig.status).toBe("closed");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
