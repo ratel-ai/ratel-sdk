@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-07
+
 ### Breaking changes
 
 - **No default Ratel address.** The SDK no longer falls back to `https://app.ratel.sh/api/v1`. The address is `baseUrl` (the option wins), then `RATEL_BASE_URL`. With neither set, `resolvePlatformConfig()` throws a `PlatformError` with code `config` that names `RATEL_BASE_URL`, and nothing is sent. `ratel({ platform })` throws at construction, and so do `RatelPlatformClient`, `attach()`, the publishers and intent graph sync. The OTLP resolvers throw only when no `endpoint` and no `RATEL_OTLP_ENDPOINT` / `RATEL_OTLP_LOGS_ENDPOINT` is set either. `attachIntentGraphSync` with an explicit `endpoint` needs no address. To keep the old behaviour, set `RATEL_BASE_URL=https://app.ratel.sh/api/v1`.
