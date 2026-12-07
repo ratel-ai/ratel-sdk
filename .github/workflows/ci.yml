@@ -505,6 +505,8 @@ jobs:
         run: node protocol/sandbox/v1/verify.mjs
       - name: Verify evals/v1 conformance vectors
         run: node protocol/evals/v1/verify.mjs
+      - name: Verify agent-config/v1 conformance vectors
+        run: node protocol/agent-config/v1/conformance/verify.mjs
 
   secret-scan:
     runs-on: ubuntu-latest
