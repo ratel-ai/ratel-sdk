@@ -1,5 +1,10 @@
 import { openAsBlob } from "node:fs";
-import { PlatformError, resolvePlatformConfig, Transport } from "@ratel-ai/sdk/platform";
+import {
+  PlatformError,
+  resolveApiKey,
+  resolvePlatformConfig,
+  Transport,
+} from "@ratel-ai/sdk/platform";
 import { CliError, EXIT } from "./errors.js";
 import { CLI_USER_AGENT } from "./version.js";
 
@@ -60,14 +65,22 @@ export interface PlatformClient {
  */
 export function platformClient(env: Env): PlatformClient {
   const noRedirect: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
-  const config = resolvePlatformConfig({ fetch: noRedirect, userAgent: CLI_USER_AGENT }, env);
-  if (!config.apiKey) {
+  if (!resolveApiKey({}, env)) {
     throw new CliError(
-      "RATEL_API_KEY is not set. Create a project key on Ratel and set RATEL_API_KEY (and RATEL_BASE_URL for your own Ratel).",
+      "RATEL_API_KEY is not set. Create a project key on your Ratel and set RATEL_API_KEY and RATEL_BASE_URL.",
       EXIT.usage,
       "config",
     );
   }
+  if (!env.RATEL_BASE_URL) {
+    throw new CliError(
+      "RATEL_BASE_URL is not set. Set it to the API root of your Ratel, with /api/v1 (for example http://localhost:3000/api/v1).",
+      EXIT.usage,
+      "config",
+    );
+  }
+  const config = resolvePlatformConfig({ fetch: noRedirect, userAgent: CLI_USER_AGENT }, env);
+  if (!config.apiKey) throw new CliError("RATEL_API_KEY is not set.", EXIT.usage, "config");
   if (!URL.canParse(config.baseUrl)) {
     throw new CliError(`RATEL_BASE_URL is not an address: ${config.baseUrl}`, EXIT.usage, "config");
   }

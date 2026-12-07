@@ -227,6 +227,8 @@ describe("exit codes", () => {
 
   it.each([
     { RATEL_API_KEY: undefined },
+    { RATEL_BASE_URL: undefined },
+    { RATEL_BASE_URL: "" },
     { RATEL_BASE_URL: "not an address" },
     { RATEL_BASE_URL: "localhost:3000" },
     { RATEL_BASE_URL: "ftp://x" },

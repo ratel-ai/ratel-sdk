@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   API_KEY_ENV,
   BASE_URL_ENV,
-  DEFAULT_BASE_URL,
   DEFAULT_TIMEOUT_MS,
   platformSwitchOn,
   resolvePlatformConfig,
 } from "./config.js";
+import { PlatformError } from "./errors.js";
 import * as platform from "./index.js";
+
+const BASE = { RATEL_BASE_URL: "http://ratel.test/api/v1" };
 
 describe("resolvePlatformConfig", () => {
   it("exports the resolver and the env names from @ratel-ai/sdk/platform", () => {
@@ -18,20 +20,25 @@ describe("resolvePlatformConfig", () => {
 
   describe("apiKey", () => {
     it("uses the explicit option over the env", () => {
-      const resolved = resolvePlatformConfig({ apiKey: "rtl_opt" }, { RATEL_API_KEY: "rtl_env" });
+      const resolved = resolvePlatformConfig(
+        { apiKey: "rtl_opt" },
+        { ...BASE, RATEL_API_KEY: "rtl_env" },
+      );
       expect(resolved.apiKey).toBe("rtl_opt");
     });
 
     it("falls back to RATEL_API_KEY", () => {
-      expect(resolvePlatformConfig({}, { RATEL_API_KEY: "rtl_env" }).apiKey).toBe("rtl_env");
+      expect(resolvePlatformConfig({}, { ...BASE, RATEL_API_KEY: "rtl_env" }).apiKey).toBe(
+        "rtl_env",
+      );
     });
 
     it("is undefined with no option and no env", () => {
-      expect(resolvePlatformConfig({}, {}).apiKey).toBeUndefined();
+      expect(resolvePlatformConfig({}, BASE).apiKey).toBeUndefined();
     });
 
     it("treats an empty env value as unset", () => {
-      expect(resolvePlatformConfig({}, { RATEL_API_KEY: "" }).apiKey).toBeUndefined();
+      expect(resolvePlatformConfig({}, { ...BASE, RATEL_API_KEY: "" }).apiKey).toBeUndefined();
     });
   });
 
@@ -49,9 +56,30 @@ describe("resolvePlatformConfig", () => {
       expect(resolved.baseUrl).toBe("http://env.test/api/v1");
     });
 
-    it("falls back to DEFAULT_BASE_URL", () => {
-      expect(resolvePlatformConfig({}, {}).baseUrl).toBe(DEFAULT_BASE_URL);
-      expect(resolvePlatformConfig({}, { RATEL_BASE_URL: "" }).baseUrl).toBe(DEFAULT_BASE_URL);
+    it("uses the explicit option when RATEL_BASE_URL is not set", () => {
+      expect(resolvePlatformConfig({ baseUrl: "http://opt.test/api/v1" }, {}).baseUrl).toBe(
+        "http://opt.test/api/v1",
+      );
+    });
+
+    it("throws a config error that names RATEL_BASE_URL when neither is set", () => {
+      for (const env of [{}, { RATEL_BASE_URL: "" }]) {
+        let thrown: unknown;
+        try {
+          resolvePlatformConfig({}, env);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(PlatformError);
+        expect((thrown as PlatformError).code).toBe("config");
+        expect((thrown as PlatformError).message).toContain("RATEL_BASE_URL");
+        expect((thrown as PlatformError).message).toContain("baseUrl");
+      }
+    });
+
+    it("never falls back to a hosted Ratel", () => {
+      expect(platform).not.toHaveProperty("DEFAULT_BASE_URL");
+      expect(() => resolvePlatformConfig({}, {})).toThrow(/RATEL_BASE_URL/);
     });
 
     it("removes trailing slashes", () => {
@@ -70,12 +98,12 @@ describe("resolvePlatformConfig", () => {
       calls.push(String(input));
       return new Response();
     }) as typeof fetch;
-    const resolved = resolvePlatformConfig({ fetch: fetchImpl, timeoutMs: 5 }, {});
+    const resolved = resolvePlatformConfig({ fetch: fetchImpl, timeoutMs: 5 }, BASE);
     await resolved.fetch("https://elsewhere.test/x");
     expect(calls).toEqual(["https://elsewhere.test/x"]);
     expect(resolved.timeoutMs).toBe(5);
 
-    const defaults = resolvePlatformConfig({}, {});
+    const defaults = resolvePlatformConfig({}, BASE);
     expect(defaults.timeoutMs).toBe(DEFAULT_TIMEOUT_MS);
   });
 
@@ -88,12 +116,6 @@ describe("resolvePlatformConfig", () => {
       if (previous === undefined) delete process.env.RATEL_BASE_URL;
       else process.env.RATEL_BASE_URL = previous;
     }
-  });
-});
-
-describe("DEFAULT_BASE_URL", () => {
-  it("is the Ratel Platform at app.ratel.sh", () => {
-    expect(DEFAULT_BASE_URL).toBe("https://app.ratel.sh/api/v1");
   });
 });
 

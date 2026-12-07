@@ -11,7 +11,7 @@
 
 import type { RankFn, SearchMethod } from "../catalog.js";
 import type { IntentGraph } from "../registry.js";
-import { type PlatformConfig, resolvePlatformConfig } from "./config.js";
+import { type PlatformConfig, resolveApiKey, resolvePlatformConfig } from "./config.js";
 import { PlatformError } from "./errors.js";
 import {
   type AttachOptions,
@@ -54,8 +54,8 @@ export type RatelPlatformIntentGraphOptions = Omit<
 /**
  * The `platform` option of `ratel()`. `apiKey`, `baseUrl`, `fetch` and `timeoutMs`
  * apply to every feature and resolve through `resolvePlatformConfig` of
- * `@ratel-ai/sdk/platform`: the option, then `RATEL_API_KEY` / `RATEL_BASE_URL`, then
- * the default.
+ * `@ratel-ai/sdk/platform`: the option, then `RATEL_API_KEY` / `RATEL_BASE_URL`.
+ * `baseUrl` has no default: with neither set, `ratel()` throws a `PlatformError` (`config`).
  */
 export interface RatelPlatformConfig extends PlatformConfig {
   /** Stable deployment source. Defaults to the runtime's event-stream source id. */
@@ -140,11 +140,13 @@ export function setupRatelPlatform(
 ): RatelPlatformSetup {
   const options: RatelPlatformConfig = platform === true ? {} : platform;
   const shared = sharedConfig(options);
-  if (!resolvePlatformConfig(shared).apiKey) {
+  if (!resolveApiKey(shared)) {
     throw configError(
       "ratel({ platform }) needs an API key: pass platform.apiKey or set RATEL_API_KEY",
     );
   }
+  // No address: throws here, before any catalog exists, and never picks a hosted Ratel.
+  resolvePlatformConfig(shared);
   if (options.events === false && options.definitions === true) {
     throw configError("ratel({ platform }): platform.definitions needs platform.events");
   }

@@ -109,6 +109,43 @@ describe("attachIntentGraphSync", () => {
     vi.useRealTimers();
   });
 
+  describe("address", () => {
+    it("throws a config error naming RATEL_BASE_URL with no endpoint, no baseUrl and no RATEL_BASE_URL", async () => {
+      vi.stubEnv("RATEL_BASE_URL", "");
+      try {
+        await expect(
+          attachIntentGraphSync(new FakeCatalog(), {
+            apiKey: "rtl_test",
+            fetch: (async () =>
+              jsonResponse({ error: "not_found" }, { status: 404 })) as typeof fetch,
+          }),
+        ).rejects.toThrow(/RATEL_BASE_URL/);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("needs no address when an explicit endpoint is set", async () => {
+      vi.stubEnv("RATEL_BASE_URL", "");
+      const requests: string[] = [];
+      const fetchImpl = (async (url: RequestInfo | URL) => {
+        requests.push(String(url));
+        return jsonResponse({ error: "not_found" }, { status: 404 });
+      }) as typeof fetch;
+      try {
+        const sync = await attachIntentGraphSync(new FakeCatalog(), {
+          apiKey: "rtl_test",
+          endpoint: "https://graph.self.test/api/v1/intent-graph",
+          fetch: fetchImpl,
+        });
+        expect(requests[0]).toMatch(/^https:\/\/graph\.self\.test\/api\/v1\/intent-graph\?/);
+        await sync.close();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
   describe("load", () => {
     it("GET 200 loads the graph and captures ETag/rev", async () => {
       const catalog = new FakeCatalog();

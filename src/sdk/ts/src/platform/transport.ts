@@ -1,7 +1,7 @@
 import { type PlatformConfig, resolvePlatformConfig } from "./config.js";
 import { errorFromResponse, PlatformError } from "./errors.js";
 
-export { DEFAULT_BASE_URL, DEFAULT_TIMEOUT_MS } from "./config.js";
+export { DEFAULT_TIMEOUT_MS } from "./config.js";
 
 /** A structured request/response/error event emitted for logging. The auth
  * header is never included. `path` includes the query string; `body` is the

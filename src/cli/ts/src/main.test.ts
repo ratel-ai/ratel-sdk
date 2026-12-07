@@ -189,6 +189,13 @@ describe("ratel push", () => {
     expect(docker.calls.some((c) => c[0] === "build")).toBe(false);
   });
 
+  it("refuses before a build when RATEL_BASE_URL is not set, exit 2", async () => {
+    const code = await ratel(["push", "-f", project(HTTP_YAML)], { RATEL_BASE_URL: undefined });
+    expect(code).toBe(2);
+    expect(err).toContain("RATEL_BASE_URL is not set");
+    expect(docker.calls.some((c) => c[0] === "build")).toBe(false);
+  });
+
   it("prints the refusal of Ratel, exit 3", async () => {
     platform.refuseCreate = {
       status: 429,

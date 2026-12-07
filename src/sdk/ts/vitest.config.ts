@@ -12,5 +12,8 @@ export default defineConfig({
     // happens to be first fails while every later one passes — which reads as a
     // flaky test rather than a missing cache.
     testTimeout: 60_000,
+    // The SDK has no default Ratel address. Tests that do not set their own talk to
+    // this one; `src/platform/config.test.ts` proves that an unset address throws.
+    env: { RATEL_BASE_URL: "https://app.ratel.sh/api/v1" },
   },
 });

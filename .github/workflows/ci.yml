@@ -350,8 +350,10 @@ jobs:
           uv venv --python 3.11 .venv
           # opentelemetry-sdk lets the OTel emission tests run rather than skip. The base
           # SDK carries only the OTel-free vocabulary; the SDK/exporter remains optional.
+          # Pinned to the range of ratel-ai-telemetry[otlp]: 1.46 removed
+          # opentelemetry._logs._internal, which the test fixtures and otlp.py use.
           uv pip install --python .venv maturin pytest pytest-asyncio ruff mypy \
-            mcp opentelemetry-sdk -e ../../telemetry/python
+            mcp 'opentelemetry-sdk>=1.41.0,<1.42' -e ../../telemetry/python
       - name: Build native extension
         run: .venv/bin/maturin develop
       - name: Lint
