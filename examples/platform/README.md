@@ -35,7 +35,7 @@ catalog step.)
 | `RATEL_API_KEY` | Target | Network |
 | --- | --- | --- |
 | unset | in-process `MockPlatform` (from `@ratel-ai/sdk/platform/testing`) | none |
-| set | the real platform (`RATEL_BASE_URL`, or `https://app.ratel.sh/api/v1`) | yes |
+| set | the real platform at `RATEL_BASE_URL` (required) | yes |
 
 ```bash
 pnpm --filter @ratel-ai/example-platform e2e    # mock — no credentials, no network

@@ -620,17 +620,18 @@ Message and tool content is off by default; opt in with the `OTEL_INSTRUMENTATIO
 `@ratel-ai/sdk` is the SDK of the Ratel Platform. It manages the context of an agent at runtime,
 in process. It also connects the agent to the platform: the platform receives the runtime events
 and the catalog snapshots, syncs the definitions and the intent graph back, and drafts
-improvements for review. The platform is `https://app.ratel.sh` by default, or your own
-self-hosted platform (see [Self-hosted platform](#self-hosted-platform)).
+improvements for review. The SDK has no default platform address: set `RATEL_BASE_URL` (or
+`platform.baseUrl`) to the API root of your platform, your own self-hosted install (see
+[Self-hosted platform](#self-hosted-platform)) or a hosted one.
 
-One option turns on the Ratel Platform for a runtime: `ratel({ platform })`. With `RATEL_API_KEY` set,
-`platform: true` is enough. The runtime then publishes its runtime events and its catalog
+One option turns on the Ratel Platform for a runtime: `ratel({ platform })`. With `RATEL_API_KEY` and
+`RATEL_BASE_URL` set (for example `RATEL_BASE_URL=http://localhost:3000/api/v1`), `platform: true` is enough. The runtime then publishes its runtime events and its catalog
 snapshots, and `r.platform` reaches the Platform API with the same key:
 
 ```ts
 import { ratel } from "@ratel-ai/sdk";
 
-const r = ratel({ platform: true }); // reads RATEL_API_KEY (and RATEL_BASE_URL)
+const r = ratel({ platform: true }); // reads RATEL_API_KEY and RATEL_BASE_URL
 
 await r.tools.register(deployTool, rollbackTool);
 await r.turn(async () => {
@@ -648,7 +649,8 @@ await r.platform.close(); // at shutdown
 
 Without `platform`, `ratel()` runs no Platform code and sends no request, and `r.platform` is `undefined`.
 With `platform` and no API key, `ratel()` throws a `PlatformError` (code `config`) that names
-`RATEL_API_KEY`. Delivery is fail-open: a Platform failure never fails a search or an invoke. A
+`RATEL_API_KEY`. With no `baseUrl` and no `RATEL_BASE_URL`, it throws a `PlatformError` (code
+`config`) that names `RATEL_BASE_URL`, and sends nothing. Delivery is fail-open: a Platform failure never fails a search or an invoke. A
 runnable version is [`examples/platform/src/quickstart.ts`](../../../examples/platform/src/quickstart.ts).
 
 Pass an object to set the key and the URL in code, or to turn on more features:
@@ -657,7 +659,7 @@ Pass an object to set the key and the URL in code, or to turn on more features:
 const r = ratel({
   platform: {
     apiKey: "rtl_…",
-    baseUrl: "https://app.ratel.sh/api/v1",
+    baseUrl: "http://localhost:3000/api/v1", // the API root of your Ratel; wins over RATEL_BASE_URL
     events: { warnOnFailure: false }, // on by default; false turns it off
     definitions: true, // Platform owns the Retrieval descriptions
     intentGraph: true, // sync the intent graph and rank with it
@@ -734,12 +736,13 @@ This API may change without a major-version bump.
 ### Platform settings
 
 Each Platform feature resolves its key and URL in one place (`resolvePlatformConfig` of
-`@ratel-ai/sdk/platform`): the option, then the env variable, then the default.
+`@ratel-ai/sdk/platform`): the option, then the env variable, then the default. The address has
+no default.
 
 | Option | Env variable | Default |
 | --- | --- | --- |
 | `platform.apiKey` | `RATEL_API_KEY` | none: required |
-| `platform.baseUrl` | `RATEL_BASE_URL` | `https://app.ratel.sh/api/v1` |
+| `platform.baseUrl` | `RATEL_BASE_URL` | none: required (`PlatformError`, code `config`) |
 | `platform.events` | `RATEL_PLATFORM_EVENTS=off` turns runtime events off (deprecated: `RATEL_CLOUD_EVENTS`) | on |
 | `platform.definitions` | — | off |
 | `platform.intentGraph` | `RATEL_PLATFORM_INTENT_GRAPH=off` turns it off (deprecated: `RATEL_CLOUD_INTENT_GRAPH`) | off |
@@ -758,9 +761,9 @@ provider see it too.
 The Python SDK has three OTLP differences. Python sends the commit only on the `init()` path, on
 its resource: a host that adds `ratel_span_processor()` to its own provider sets
 `vcs.ref.head.revision` on its own Resource. With a custom traces URL and no logs setting, Python sends
-logs to the `/v1/logs` sibling of that URL, but TypeScript sends them to `${baseUrl}/logs`. With no
-API key, no base URL and no endpoint, Python raises `ValueError`, but TypeScript uses
-`https://app.ratel.sh/api/v1`.
+logs to the `/v1/logs` sibling of that URL, but TypeScript sends them to `${baseUrl}/logs`. With an
+API key, no base URL and no endpoint, Python still uses `https://app.ratel.sh/api/v1`, but TypeScript
+throws a `PlatformError` (code `config`) that names `RATEL_BASE_URL`.
 
 The SDK still reads the deprecated `RATEL_CLOUD_EVENTS` and `RATEL_CLOUD_INTENT_GRAPH` when the
 `RATEL_PLATFORM_*` name is not set. When both are set, the `RATEL_PLATFORM_*` name wins.
@@ -768,7 +771,8 @@ The SDK still reads the deprecated `RATEL_CLOUD_EVENTS` and `RATEL_CLOUD_INTENT_
 ### Self-hosted platform
 
 To use a self-hosted Ratel Platform, set its API root, including the `/api/v1` prefix, in one
-place: the `RATEL_BASE_URL` env variable or `platform.baseUrl`. Each platform request and both
+place: the `RATEL_BASE_URL` env variable or `platform.baseUrl` (the option wins). This is required:
+the SDK never falls back to a hosted platform. Each platform request and both
 OTLP defaults (`${baseUrl}/traces` and `${baseUrl}/logs`) then go to that platform:
 
 ```sh
@@ -849,7 +853,7 @@ for (const intent of run.intents.filter((i) => !i.covered)) {
 ```ts
 const platform = new RatelPlatformClient({
   apiKey: "rtl_…",                              // default RATEL_API_KEY — sent as `Authorization: Bearer`
-  baseUrl: "https://app.ratel.sh/api/v1",     // default RATEL_BASE_URL, then this; include /api/v1
+  baseUrl: "http://localhost:3000/api/v1",    // default RATEL_BASE_URL; required, include /api/v1
   timeoutMs: 30_000,                            // default per-request timeout
   fetch: customFetch,                           // injectable (testing, proxies, instrumentation)
   debug: true,                                  // log each request + response to the console
@@ -1719,8 +1723,8 @@ halves of the SDK at one deployment:
 
 | Setting | Resolution order |
 |---|---|
-| Traces URL | `endpoint` → `RATEL_OTLP_ENDPOINT` → `${baseUrl}/traces` (default `https://app.ratel.sh/api/v1/traces`) |
-| Logs URL | `endpoint` → `RATEL_OTLP_LOGS_ENDPOINT` → `${baseUrl}/logs` (default `https://app.ratel.sh/api/v1/logs`) |
+| Traces URL | `endpoint` → `RATEL_OTLP_ENDPOINT` → `${baseUrl}/traces` (no default: with none set, it throws) |
+| Logs URL | `endpoint` → `RATEL_OTLP_LOGS_ENDPOINT` → `${baseUrl}/logs` (no default: with none set, it throws) |
 | Auth | `apiKey` → an `Authorization` header you passed → `RATEL_API_KEY` |
 
 Code-level config always beats ambient environment, and the `RATEL_API_KEY` fallback never

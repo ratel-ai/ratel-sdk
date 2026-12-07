@@ -5,6 +5,7 @@ export {
   BASE_URL_ENV,
   type PlatformConfig,
   type ResolvedPlatformConfig,
+  resolveApiKey,
   resolvePlatformConfig,
 } from "./config.js";
 export { PlatformError, type PlatformErrorCode } from "./errors.js";
@@ -83,7 +84,6 @@ export { type ListSkillsOptions, type ListSkillsResult, SkillsClient } from "./s
 export { type ListSuggestionsOptions, SuggestionsClient } from "./suggestions.js";
 export {
   consoleLogEvent,
-  DEFAULT_BASE_URL,
   DEFAULT_TIMEOUT_MS,
   type PlatformClientOptions,
   type PlatformLogEvent,

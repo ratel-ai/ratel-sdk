@@ -6,12 +6,11 @@
  * or an SDK. The processor in `./processor.ts` consumes the result.
  *
  * The route derives from the same `baseUrl` the management client uses, resolved by
- * {@link resolvePlatformConfig} (`baseUrl`, then `RATEL_BASE_URL`, then
- * {@link DEFAULT_BASE_URL}), so a project points both halves of the SDK at one
+ * {@link resolvePlatformConfig} (`baseUrl`, then `RATEL_BASE_URL`; no default), so a project points both halves of the SDK at one
  * deployment by setting one value.
  */
 
-import { API_KEY_ENV, type DEFAULT_BASE_URL, resolvePlatformConfig } from "../config.js";
+import { API_KEY_ENV, resolveApiKey, resolvePlatformConfig } from "../config.js";
 import { sdkUserAgent } from "../user-agent.js";
 
 export { API_KEY_ENV };
@@ -27,8 +26,8 @@ export interface RatelOtlpOptions {
   /** Project API key (`rtl_…`), sent as `Authorization: Bearer <key>`. Defaults to `RATEL_API_KEY`. */
   apiKey?: string;
   /**
-   * API root the traces route hangs off. Defaults to `RATEL_BASE_URL`, then
-   * {@link DEFAULT_BASE_URL}. Include
+   * API root the traces route hangs off. Defaults to `RATEL_BASE_URL`. With no
+   * `endpoint`, no `RATEL_OTLP_ENDPOINT` and no address, resolving throws. Include
    * the `/api/v1` prefix, exactly as the management client expects it.
    */
   baseUrl?: string;
@@ -79,7 +78,7 @@ export function resolveOtlpConfig(
     ? opts.apiKey
     : hasAuthorizationHeader(headers)
       ? undefined
-      : resolvePlatformConfig({}, env).apiKey;
+      : resolveApiKey({}, env);
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
   return { url, headers, userAgent: sdkUserAgent() };

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `RATEL_BASE_URL` is required. `ratel push`, `ratel run` and `ratel eval run` no longer fall back to `https://app.ratel.sh/api/v1`: with no `RATEL_BASE_URL` they stop with a usage error that names it, before any work.
+
 ### Added
 
 - Each request to Ratel (`push`, `run`, `eval`) sends `User-Agent: ratel-cli/<version> node/<major>`. An upload to a storage host does not carry it.

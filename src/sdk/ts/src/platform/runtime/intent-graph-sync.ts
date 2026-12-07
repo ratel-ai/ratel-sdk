@@ -1,5 +1,10 @@
 import type { IntentGraph as IntentGraphType } from "../../index.js";
-import { DEFAULT_TIMEOUT_MS, platformSwitchOn, resolvePlatformConfig } from "../config.js";
+import {
+  BASE_URL_ENV,
+  DEFAULT_TIMEOUT_MS,
+  platformSwitchOn,
+  resolvePlatformConfig,
+} from "../config.js";
 import type { RuntimeEvent } from "../types.js";
 import type { RatelRuntimeEvents } from "./attach.js";
 import { nonNegative, parseRetryAfter } from "./retry.js";
@@ -51,8 +56,8 @@ export interface IntentGraphSyncOptions {
   /** Full intent graph URL. Overrides {@link baseUrl}. Defaults to `${baseUrl}/intent-graph`. */
   readonly endpoint?: string;
   /**
-   * API root, including the `/api/v1` prefix. Defaults to `RATEL_BASE_URL`, then
-   * `https://app.ratel.sh/api/v1`.
+   * API root, including the `/api/v1` prefix. Defaults to `RATEL_BASE_URL`. With no
+   * `endpoint` and no address, creating the sync throws a `PlatformError` (`config`).
    */
   readonly baseUrl?: string;
   /** Project API key. Defaults to `RATEL_API_KEY`. */
@@ -175,7 +180,7 @@ export async function attachIntentGraphSync(
     nonNegative(options.pollIntervalMs, DEFAULT_POLL_INTERVAL_MS),
     MIN_POLL_INTERVAL_MS,
   );
-  const config = resolvePlatformConfig(options);
+  const config = resolvePlatformConfig(withEndpointBase(options));
   const endpoint = options.endpoint ?? `${config.baseUrl}/intent-graph`;
   const apiKey = config.apiKey ?? "";
   const debounceMs = nonNegative(options.debounceMs, DEFAULT_DEBOUNCE_MS);
@@ -828,4 +833,14 @@ async function loadIntentGraph(): Promise<typeof IntentGraphType> {
         `with IntentGraph (ADR-0014) installed: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+}
+
+/**
+ * An explicit `endpoint` needs no address: with no `baseUrl` and no `RATEL_BASE_URL`, the
+ * endpoint's origin scopes the SDK `User-Agent`.
+ */
+function withEndpointBase<T extends { endpoint?: string; baseUrl?: string }>(options: T): T {
+  if (options.endpoint === undefined || options.baseUrl !== undefined) return options;
+  if (process.env[BASE_URL_ENV]) return options;
+  return { ...options, baseUrl: new URL(options.endpoint).origin };
 }

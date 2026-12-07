@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { resolvePlatformConfig } from "@ratel-ai/sdk/platform";
+import { resolveApiKey, resolvePlatformConfig } from "@ratel-ai/sdk/platform";
 import { type ParamValue, parseParamFlags } from "../args.js";
 import { loadConfig } from "../config.js";
 import { CliError } from "../errors.js";
@@ -64,7 +64,7 @@ most, when not given) times run.timeoutSeconds of ratel.yaml (300 when not given
 deadline it exits with 4.
 
   RATEL_API_KEY   a project key with the permissions evals:read and evals:write
-  RATEL_BASE_URL  the API root of Ratel, with /api/v1 (default https://app.ratel.sh/api/v1)
+  RATEL_BASE_URL  the API root of your Ratel, with /api/v1 (required)
 `;
 
 /** What `ratel eval` reads and writes. */
@@ -90,6 +90,8 @@ export async function evalCommand(argv: string[], io: EvalIo): Promise<number> {
     (json ? io.stderr : io.stdout)(EVAL_USAGE);
     return EVAL_EXIT.pass;
   }
+  if (!resolveApiKey({}, io.env)) return usage("RATEL_API_KEY is not set.");
+  if (!io.env.RATEL_BASE_URL) return usage("RATEL_BASE_URL is not set.");
   const { apiKey, baseUrl: url } = resolvePlatformConfig({}, io.env);
   if (!apiKey) return usage("RATEL_API_KEY is not set.");
   if (!isAddress(url)) return usage("RATEL_BASE_URL is not an http or https address.");
