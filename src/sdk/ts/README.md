@@ -670,10 +670,68 @@ await r.platform.ready(); // the first definitions pull and intent graph load en
 ```
 
 `r.platform` has `skills`, `suggestions`, `intents`, `jobs` and `runtimeCatalog` (the management
-clients), `toolPicker`, and the lifecycle methods `status()`, `verify()`, `ready()`, `flush()`,
+clients), `toolPicker`, `experimentalAgentConfig` (see [Prompts and models](#prompts-and-models-experimental)),
+and the lifecycle methods `status()`, `verify()`, `ready()`, `flush()`,
 `close()` and `refreshDefinitions()`. Every adapted view has the same handle:
 `r.adaptTo(adapter).platform === r.platform`. Do not set `method` or `retrieveFn` with `toolPicker`:
 `ratel()` throws.
+
+### Prompts and models (experimental)
+
+A project keeps the **prompts** of its agent (system prompt text with `{{name}}` variables) and its
+**models** (provider, model id and settings) in the Catalog of the Ratel Platform. People edit and
+publish them in the console. `platform.experimentalAgentConfig` makes the agent read the published
+ones: one fetch at start, then a conditional GET (`If-None-Match`) every 5 minutes. Each read is
+synchronous and sends no request. Your code always passes a fallback, so the agent works when the
+platform is unreachable or the item is not published:
+
+```ts
+import { ratel } from "@ratel-ai/sdk";
+import { anthropic } from "@ai-sdk/anthropic";
+
+const r = ratel({ platform: { experimentalAgentConfig: true } }); // or { pollIntervalMs }
+await r.platform.ready(); // the first fetch ended, with success or not
+const { prompts, models } = r.platform.experimentalAgentConfig;
+
+// On each request:
+const prompt = prompts.get("support-agent", {
+  variables: { company: "Acme" },
+  fallback: "You are the support agent for {{company}}.",
+});
+const model = models.get("support-agent", {
+  fallback: { provider: "anthropic", model: "claude-opus-5-5", settings: { temperature: 0.2 } },
+});
+// prompt: { name, text, variables, missing, version, source: "platform" | "fallback" }
+// model:  { name, provider, model, settings, version, source }
+// A model item never holds a key: build the client with your own key.
+const llm = anthropic(model.model);
+```
+
+- `prompts.get(name, { variables, fallback })` renders the published prompt, else `fallback`, by
+  one rule: each `{{name}}` (spaces inside the braces are allowed; a name is a letter or `_`, then
+  letters, digits or `_`) that has a value is replaced by the value as it is. A value is never
+  read as a template again, and `$&` stays literal. A variable without a value stays as written
+  and is listed in `missing`; extra values are ignored. `version` is the published version, or
+  `null` for the fallback.
+- `models.get(name, { fallback })` returns the published model, else the fallback
+  `{ provider, model, settings? }`. The published settings are used as a whole, never merged with
+  the fallback's.
+- With no published copy and no `fallback`, `get` throws `AgentConfigNotFoundError` (`kind`,
+  `itemName`; from `@ratel-ai/sdk/platform`).
+- `prompts.list()` and `models.list()` give the published items (empty until the first fetch
+  succeeds). `status` is `pending`, `ok`, `error`, `disabled`, `off` or `closed`; `configVersion`
+  names the copy in use. `refresh()` fetches now and resolves `true` when the copy changed.
+- A failed fetch (network, 401, 403, 5xx, or a body the SDK cannot read) keeps the last good copy
+  and retries after 15 s, then 30 s, and so on up to the poll interval. `onError` receives the
+  first `PlatformError` of each run of failures (default: one `console.warn`). A `404` means the
+  feature is off for the project: the SDK drops its copy, serves the fallbacks and keeps checking.
+  Nothing throws from the poll.
+- Without `experimentalAgentConfig`, `r.platform.experimentalAgentConfig` still exists: it sends
+  no request and serves the fallbacks (`status: "off"`).
+- `r.platform.close()` stops the timer. The wire contract is
+  [`protocol/agent-config/v1`](../../../protocol/agent-config/v1/README.md).
+
+This API may change without a major-version bump.
 
 ### Platform settings
 
@@ -689,6 +747,7 @@ no default.
 | `platform.definitions` | — | off |
 | `platform.intentGraph` | `RATEL_PLATFORM_INTENT_GRAPH=off` turns it off (deprecated: `RATEL_CLOUD_INTENT_GRAPH`) | off |
 | `platform.toolPicker` | — | off (`true` means `"precise"`) |
+| `platform.experimentalAgentConfig` | — | off (`pollIntervalMs` default 300000, minimum 15000) |
 | `platform.sourceId` | — | the runtime's event source id |
 | `platform.timeoutMs` | — | the default of each feature (30 s for most requests) |
 | `endpoint` of `RatelSpanProcessor` | `RATEL_OTLP_ENDPOINT` | `${baseUrl}/traces` |
@@ -732,7 +791,7 @@ is behind three subpaths. None of them loads the native addon:
 
 | Import | What it holds |
 | --- | --- |
-| `@ratel-ai/sdk/platform` | `RatelPlatformClient` (catalog writes, intent analysis, suggestion review over the v1 HTTP API), plus runtime attachment (`attach`, `attachIntentGraphSync`, `ratelPlatform`) and `resolvePlatformConfig` |
+| `@ratel-ai/sdk/platform` | `RatelPlatformClient` (catalog writes, intent analysis, suggestion review over the v1 HTTP API), plus runtime attachment (`attach`, `attachIntentGraphSync`, `ratelPlatform`), `experimentalCreateAgentConfig` (the prompts and models, for a runtime that `ratel()` does not create) and `resolvePlatformConfig` |
 | `@ratel-ai/sdk/otel` | The Ratel Platform OpenTelemetry destination (`RatelSpanProcessor`, `RatelLogRecordProcessor`) |
 | `@ratel-ai/sdk/platform/testing` | `MockPlatform`, an in-process fake of the Platform API |
 
@@ -1177,6 +1236,23 @@ wire path: `GET /v1/runtime-catalog/overrides`). A fresh result has
 by `kind` then `entryId`. Each has `kind: "tool" | "skill" | "fact"`, `entryId`, and
 `searchableDescription`. Only entries with an operator override are returned; an invalid project
 key throws `unauthorized`.
+
+#### `platform.agentConfig` — pull the published prompts and models (experimental)
+
+The low-level pull under `r.platform.experimentalAgentConfig`, for your own cache or schedule:
+
+```ts
+const result = await platform.agentConfig.get({ ifNoneMatch: previousEtag });
+if (result.status === 304) return; // keep the cached copy
+previousEtag = result.etag; // the strong ETag, `"<configVersion>"`
+result.body; // { configVersion, prompts: [{ id, name, description, text, variables, version }],
+             //   models: [{ id, name, description, provider, model, settings, version }] }
+```
+
+`get({ ifNoneMatch })` calls `GET /v1/agent-config` with the project key (scope `catalog:read`).
+The body is checked and only the fields this SDK knows are kept. A refusal throws a
+`PlatformError` (`not_found` when the feature is off for the project), and a body the SDK cannot
+read throws one with code `server_error`.
 
 #### `platform.skills` — managed-catalog write surface
 
@@ -1719,6 +1795,12 @@ mock.seedRuntimeCatalogOverride({
   searchableDescription: "Current weather and forecasts.",
 });
 mock.clearRuntimeCatalogOverrides();
+
+// The agent config (GET /v1/agent-config): published prompts and models.
+mock.seedPrompt({ name: "support-agent", text: "You are the support agent for {{company}}.", version: 3 });
+mock.seedModel({ name: "support-agent", provider: "anthropic", model: "claude-opus-5-5" });
+mock.agentConfigEnabled = false; // answers 404, as while the feature is off for the project
+mock.clearAgentConfig();
 ```
 
 What to know when asserting against it:
@@ -1728,6 +1810,8 @@ What to know when asserting against it:
 - Runtime-catalog overrides are served sorted by `kind` then `entryId`, with the real endpoint's
   strong payload ETag and matching `If-None-Match` → 304 behavior. Seeding or clearing changed
   payloads moves the ETag.
+- `GET /v1/agent-config` hashes the `kind:id:version` lines of the published items, like the
+  platform: move `version` when you seed a changed item, or the ETag stays the same.
 - The mock serves `GET /v1/catalog` and `GET /v2/catalog` (including `/api/…` aliases) with
   their frozen seven- and eight-field ETags. v1 omits `searchableDescription`; v2 emits it and
   canonicalizes unset overrides to `null`.
@@ -1763,6 +1847,10 @@ ifNoneMatchMatches(`"${etagHex}"`, currentEtag);        // RFC 7232 weak compari
 
 The hashing step is intentionally left to you — the helpers are pure string/byte functions with
 no crypto dependency, so the module runs on any runtime.
+
+The `{{name}}` rule of the agent config is the
+[`protocol/agent-config/v1`](../../../protocol/agent-config/v1/README.md) contract, and this
+package's tests read its vectors, which the platform's tests read too.
 
 ## Serve an agent image (`@ratel-ai/sdk/serve`)
 

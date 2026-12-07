@@ -160,6 +160,64 @@ export type RuntimeCatalogOverridesResult =
   | RuntimeCatalogOverridesFreshResult
   | RuntimeCatalogOverridesNotModifiedResult;
 
+/* — agent config (protocol/agent-config/v1, experimental preview) ———————————— */
+
+/** The value of one model setting: the model call takes it as it is. */
+export type AgentConfigSettingValue = number | string | boolean;
+
+/** One published prompt as it crosses the wire. */
+export interface AgentConfigPrompt {
+  /** Equal to `name`. */
+  id: string;
+  /** Kebab-case: the name the agent asks for. */
+  name: string;
+  /** What the prompt is for, as written in the console. */
+  description: string;
+  /** The prompt with its `{{name}}` variables, not rendered. */
+  text: string;
+  /** The variables of `text`, each one time, in the order they first appear. */
+  variables: string[];
+  /** The counter of the prompt: each edit, publish and archive moves it. */
+  version: number;
+}
+
+/** One published model setting as it crosses the wire. It never holds a credential. */
+export interface AgentConfigModel {
+  /** Equal to `name`. */
+  id: string;
+  /** Kebab-case: the name the agent asks for. */
+  name: string;
+  /** What the model setting is for, as written in the console. */
+  description: string;
+  /** A provider id such as `anthropic` or `openai`. */
+  provider: string;
+  /** The model id of the provider. */
+  model: string;
+  /** The settings of the model call, such as `temperature` or `maxOutputTokens`. */
+  settings: Record<string, AgentConfigSettingValue>;
+  /** The counter of the model setting: each edit, publish and archive moves it. */
+  version: number;
+}
+
+/** The `GET /agent-config` 200 body. */
+export interface AgentConfigResponse {
+  /** The bare hex of the strong ETag. */
+  configVersion: string;
+  prompts: AgentConfigPrompt[];
+  models: AgentConfigModel[];
+}
+
+/** Conditional request options for the agent config. */
+export interface GetAgentConfigOptions {
+  /** The ETag of the cached copy. Sent as `If-None-Match`. */
+  ifNoneMatch?: string | null | undefined;
+}
+
+/** A fresh agent config, or `304` when the cached copy is still current. */
+export type AgentConfigResult =
+  | { status: 200; etag: string | null; body: AgentConfigResponse }
+  | { status: 304 };
+
 /* — managed skills (write surface) ——————————————————————————————————————— */
 
 export const SKILL_STATUSES = ["draft", "published", "archived"] as const;

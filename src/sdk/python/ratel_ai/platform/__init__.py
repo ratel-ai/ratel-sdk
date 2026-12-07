@@ -1,7 +1,11 @@
-"""Ratel Platform API client: skills, suggestions, intents, jobs and runtime catalog overrides."""
+"""Ratel Platform API client: skills, suggestions, intents, jobs, runtime catalog overrides.
+
+It also reads the agent config (experimental preview): the prompts and models a project publishes.
+"""
 
 from __future__ import annotations
 
+from .agent_config import AgentConfigClient, parse_agent_config_response
 from .client import RatelPlatformClient
 from .config import (
     API_KEY_ENV,
@@ -44,6 +48,7 @@ from .wire import (
 
 __all__ = [
     "API_KEY_ENV",
+    "AgentConfigClient",
     "BASE_URL_ENV",
     "DEFAULT_BASE_URL",
     "DEFAULT_TIMEOUT",
@@ -71,6 +76,7 @@ __all__ = [
     "canonical_skill_v2",
     "console_log_event",
     "if_none_match_matches",
+    "parse_agent_config_response",
     "resolve",
     "platform_switch_on",
     "resolve_platform_config",

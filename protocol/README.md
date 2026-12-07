@@ -34,6 +34,13 @@ and verifier. See [`sandbox/v1/README.md`](sandbox/v1/README.md).
 `evals/v1/` is the evals contract: start an experiment of the cases on an image version, read it,
 pin a baseline and compare. See [`evals/v1/README.md`](evals/v1/README.md).
 
+## Agent-config contract
+
+`agent-config/v1/` (experimental preview) is how an agent reads the prompts and models that its
+project publishes: `GET /v1/agent-config` under a strong ETag, and the `{{name}}` variable rule
+that the platform and the SDKs share through one vectors file. See
+[`agent-config/v1/README.md`](agent-config/v1/README.md).
+
 ## Versioning
 
 Each **major** version is a subfolder. Preview versions may change before graduation. Within a

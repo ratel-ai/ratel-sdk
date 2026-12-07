@@ -26,6 +26,12 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, Union
 
 from .config import resolve_platform_config
 from .errors import PlatformError
+from .runtime.agent_config import (
+    ExperimentalAgentConfig,
+    ExperimentalAgentConfigOptions,
+    experimental_create_agent_config,
+    off_agent_config,
+)
 from .runtime.attach import (
     PlatformDefinitionsRuntimeAttachment,
     RuntimeAttachment,
@@ -140,6 +146,10 @@ class PlatformOptions(TypedDict, total=False):
         tool_picker: Rank tools with the Platform Tool Picker (``method="custom"``).
             Default off. `True` means ``"precise"``. Do not set ``method`` or
             ``retrieve_fn`` with it.
+        experimental_agent_config: Experimental. Read the prompts and models that the
+            project publishes in the Catalog: one fetch at start, then a conditional GET
+            every ``poll_interval_ms`` (default 5 minutes). Default off. A dict turns it
+            on with tuning. Gives ``r.platform.experimental_agent_config``.
     """
 
     api_key: str
@@ -151,6 +161,7 @@ class PlatformOptions(TypedDict, total=False):
     definitions: bool
     intent_graph: bool | PlatformIntentGraphOptions
     tool_picker: bool | ToolPickerMode
+    experimental_agent_config: bool | ExperimentalAgentConfigOptions
 
 
 @dataclass(frozen=True)
@@ -225,6 +236,10 @@ class RatelPlatformRuntime:
         intents: Intent analysis of conversations and the recurring-ask ledger.
         jobs: Status of the asynchronous jobs that Platform runs.
         runtime_catalog: The Platform-owned retrieval descriptions of the runtime catalog.
+        experimental_agent_config: Experimental. The published prompts and models, read
+            synchronously from a local copy with the caller's fallbacks. With
+            ``experimental_agent_config`` off it sends no request and serves the
+            fallbacks only (status ``"off"``).
     """
 
     def __init__(
@@ -242,6 +257,7 @@ class RatelPlatformRuntime:
         self.intents = api.intents
         self.jobs = api.jobs
         self.runtime_catalog = api.runtime_catalog
+        self.experimental_agent_config = _agent_config(options, shared)
         self._runtime = runtime
         self._options = options
         self._shared = shared
@@ -278,13 +294,17 @@ class RatelPlatformRuntime:
         return await self._verifier.verify()
 
     async def ready(self) -> None:
-        """Wait until the first definitions pull and the first intent graph load end.
+        """Wait until the first definitions pull, intent graph load and agent config fetch end.
 
         It ends with success or not, and never raises. Before the loop ran, this
         call also starts the Platform features.
         """
         self._start()
-        await _settled(platform_definitions_ready(self._host), self._intent_graph_loaded())
+        await _settled(
+            platform_definitions_ready(self._host),
+            self._intent_graph_loaded(),
+            self.experimental_agent_config.ready(),
+        )
 
     async def flush(self) -> None:
         """Deliver the events, snapshots and intent graph changes already accepted.
@@ -325,6 +345,7 @@ class RatelPlatformRuntime:
         if self._started:
             return
         self._started = True
+        self.experimental_agent_config._start()
         if self._events_on:
             options: dict[str, Any] = {
                 **(_tuning(self._options.get("events")) or {}),
@@ -395,6 +416,7 @@ class RatelPlatformRuntime:
             self._attachment.close() if self._attachment is not None else None,
             sync.close() if sync is not None else None,
             self._verifier.close() if self._verifier is not None else None,
+            self.experimental_agent_config.close(),
         )
         if self._held is not None:
             self._held.close()
@@ -548,6 +570,14 @@ def _tool_picker_mode(option: bool | ToolPickerMode | None) -> ToolPickerMode | 
     if option is None or option is False:
         return None
     return "precise" if option is True else option
+
+
+def _agent_config(options: PlatformOptions, shared: dict[str, Any]) -> ExperimentalAgentConfig:
+    """Make the agent config handle; it starts with the other features."""
+    tuning = _tuning(options.get("experimental_agent_config"))
+    if tuning is None:
+        return off_agent_config()
+    return experimental_create_agent_config(**{**tuning, **shared})
 
 
 def _tuning(option: Any) -> Any:

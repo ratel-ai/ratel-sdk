@@ -1,3 +1,4 @@
+import { AgentConfigClient } from "./agent-config.js";
 import { IntentsClient } from "./intents.js";
 import { JobsClient } from "./jobs.js";
 import { RuntimeCatalogClient } from "./runtime-catalog.js";
@@ -19,6 +20,8 @@ export class RatelPlatformClient {
   readonly intents: IntentsClient;
   readonly jobs: JobsClient;
   readonly runtimeCatalog: RuntimeCatalogClient;
+  /** ⚠️ Experimental preview. The published prompts and models of the project. */
+  readonly agentConfig: AgentConfigClient;
 
   /** With no options, the client reads `RATEL_API_KEY` and `RATEL_BASE_URL`. */
   constructor(options: PlatformClientOptions = {}) {
@@ -28,5 +31,6 @@ export class RatelPlatformClient {
     this.intents = new IntentsClient(transport);
     this.jobs = new JobsClient(transport);
     this.runtimeCatalog = new RuntimeCatalogClient(transport);
+    this.agentConfig = new AgentConfigClient(transport);
   }
 }

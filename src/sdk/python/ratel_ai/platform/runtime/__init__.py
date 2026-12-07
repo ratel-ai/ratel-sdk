@@ -1,5 +1,8 @@
 """Fail-open delivery of runtime facts to Ratel Platform: events, catalog snapshots, definitions.
 
+It also holds the experimental agent config: the prompts and models a project
+publishes, read from a local copy (`experimental_create_agent_config`).
+
 Attach a runtime one time, from a running event loop::
 
     from ratel_ai import ratel
@@ -13,6 +16,19 @@ Attach a runtime one time, from a running event loop::
 
 from __future__ import annotations
 
+from .agent_config import (
+    AgentConfigNotFoundError,
+    ExperimentalAgentConfig,
+    ExperimentalAgentConfigOptions,
+    ExperimentalAgentConfigSource,
+    ExperimentalAgentConfigStatus,
+    ExperimentalModel,
+    ExperimentalModelFallback,
+    ExperimentalModels,
+    ExperimentalPrompt,
+    ExperimentalPrompts,
+    experimental_create_agent_config,
+)
 from .allowlist import RUNTIME_EVENT_TYPES, is_remotely_publishable
 from .attach import (
     PlatformDefinitionsRuntimeAttachment,
@@ -79,6 +95,7 @@ __all__ = [
     "RUNTIME_EVENT_BATCH_MAX_EVENTS",
     "RUNTIME_EVENT_MAX_BYTES",
     "RUNTIME_EVENT_TYPES",
+    "AgentConfigNotFoundError",
     "CatalogSnapshotsPublisher",
     "Clock",
     "PlatformDefinitionsRuntimeAttachment",
@@ -88,6 +105,15 @@ __all__ = [
     "DeliveryResult",
     "DeliveryStatus",
     "EventsDeliveryStatus",
+    "ExperimentalAgentConfig",
+    "ExperimentalAgentConfigOptions",
+    "ExperimentalAgentConfigSource",
+    "ExperimentalAgentConfigStatus",
+    "ExperimentalModel",
+    "ExperimentalModelFallback",
+    "ExperimentalModels",
+    "ExperimentalPrompt",
+    "ExperimentalPrompts",
     "IntentGraphSync",
     "IntentGraphSyncCatalog",
     "IntentGraphSyncError",
@@ -116,6 +142,7 @@ __all__ = [
     "attach",
     "attach_intent_graph_sync",
     "classify_delivery",
+    "experimental_create_agent_config",
     "platform_definitions_ready",
     "hash_catalog_snapshot",
     "is_remotely_publishable",

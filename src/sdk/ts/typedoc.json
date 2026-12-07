@@ -24,7 +24,8 @@
     "src/platform/skills.ts:SkillsClient",
     "src/platform/suggestions.ts:SuggestionsClient",
     "src/platform/runtime/delivery-status.ts:RuntimeDeliveryStatus",
-    "src/platform/runtime/delivery-status.ts:DeliveryResult"
+    "src/platform/runtime/delivery-status.ts:DeliveryResult",
+    "src/platform/errors.ts:PlatformError"
   ],
   "externalSymbolLinkMappings": {
     "@ratel-ai/telemetry": {

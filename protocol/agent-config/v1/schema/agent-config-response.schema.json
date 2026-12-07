@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ratel.sh/protocol/agent-config/v1/agent-config-response.schema.json",
+  "title": "AgentConfigResponse",
+  "description": "The 200 body of GET /v1/agent-config: the published prompts and models of a project. Unknown fields may appear later and a client ignores them.",
+  "type": "object",
+  "required": ["configVersion", "prompts", "models"],
+  "additionalProperties": true,
+  "properties": {
+    "configVersion": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The bare hex of the strong ETag: the ETag header is this value in double quotes."
+    },
+    "prompts": { "type": "array", "items": { "$ref": "#/$defs/prompt" } },
+    "models": { "type": "array", "items": { "$ref": "#/$defs/model" } }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "Kebab-case, unique among the published items of one kind."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The counter of the item: each edit, publish and archive moves it."
+    },
+    "prompt": {
+      "type": "object",
+      "required": ["id", "name", "description", "text", "variables", "version"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "$ref": "#/$defs/name", "description": "Equal to name." },
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "type": "string" },
+        "text": { "type": "string", "description": "The prompt with its {{name}} variables, not rendered." },
+        "variables": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "uniqueItems": true,
+          "description": "The variables of text, each one time, in the order they first appear."
+        },
+        "version": { "$ref": "#/$defs/version" }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["id", "name", "description", "provider", "model", "settings", "version"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "$ref": "#/$defs/name", "description": "Equal to name." },
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "type": "string" },
+        "provider": { "type": "string", "minLength": 1, "description": "A lowercase provider id such as anthropic or openai." },
+        "model": { "type": "string", "minLength": 1, "description": "The model id of the provider." },
+        "settings": {
+          "type": "object",
+          "additionalProperties": { "type": ["number", "string", "boolean"] },
+          "description": "The settings of the model call, such as temperature or maxOutputTokens. Never a credential."
+        },
+        "version": { "$ref": "#/$defs/version" }
+      }
+    }
+  }
+}

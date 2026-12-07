@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from .agent_config import AgentConfigClient
 from .config import resolve_platform_config
 from .intents import IntentsClient
 from .jobs import JobsClient
@@ -29,6 +30,7 @@ class RatelPlatformClient:
         intents: Conversation analysis and the intent ledger.
         jobs: Read and wait for async jobs.
         runtime_catalog: The runtime-catalog overrides overlay.
+        agent_config: Experimental preview. The published prompts and models.
     """
 
     def __init__(
@@ -62,3 +64,4 @@ class RatelPlatformClient:
         self.intents = IntentsClient(http)
         self.jobs = JobsClient(http)
         self.runtime_catalog = RuntimeCatalogClient(http)
+        self.agent_config = AgentConfigClient(http)

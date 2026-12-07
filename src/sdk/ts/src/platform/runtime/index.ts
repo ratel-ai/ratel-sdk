@@ -1,10 +1,29 @@
-/** The runtime part of `@ratel-ai/sdk/platform` — fail-open runtime facts delivery, plus Tool Picker ranking. */
+/**
+ * The runtime part of `@ratel-ai/sdk/platform` — fail-open runtime facts delivery, Tool Picker
+ * ranking, and the experimental agent config (published prompts and models).
+ */
 
 export type {
   RuntimeCatalogSnapshot,
   RuntimeCatalogToolDefinition,
   RuntimeEvent,
 } from "../types.js";
+export {
+  AgentConfigNotFoundError,
+  type ExperimentalAgentConfig,
+  type ExperimentalAgentConfigOptions,
+  type ExperimentalAgentConfigSource,
+  type ExperimentalAgentConfigStatus,
+  type ExperimentalCreateAgentConfigOptions,
+  type ExperimentalModel,
+  type ExperimentalModelFallback,
+  type ExperimentalModelGetOptions,
+  type ExperimentalModels,
+  type ExperimentalPrompt,
+  type ExperimentalPromptGetOptions,
+  type ExperimentalPrompts,
+  experimentalCreateAgentConfig,
+} from "./agent-config.js";
 export {
   isRemotelyPublishable,
   RUNTIME_EVENT_TYPES,

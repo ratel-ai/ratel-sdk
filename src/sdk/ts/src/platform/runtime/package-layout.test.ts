@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import * as platform from "../index.js";
 import {
+  AgentConfigNotFoundError,
   attach,
   attachIntentGraphSync,
   CatalogSnapshotsPublisher,
+  experimentalCreateAgentConfig,
   hashCatalogSnapshot,
   ratelPlatform,
 } from "./index.js";
@@ -22,6 +24,11 @@ describe("the runtime module", () => {
     expect(attachIntentGraphSync).toBeTypeOf("function");
   });
 
+  it("exports the experimental agent config", () => {
+    expect(experimentalCreateAgentConfig).toBeTypeOf("function");
+    expect(AgentConfigNotFoundError).toBeTypeOf("function");
+  });
+
   it("exports the Tool Picker client", () => {
     expect(ratelPlatform).toBeTypeOf("function");
   });
@@ -31,5 +38,8 @@ describe("the runtime module", () => {
     expect(platform.attachIntentGraphSync).toBe(attachIntentGraphSync);
     expect(platform.ratelPlatform).toBe(ratelPlatform);
     expect(platform.CatalogSnapshotsPublisher).toBe(CatalogSnapshotsPublisher);
+    expect(platform.experimentalCreateAgentConfig).toBe(experimentalCreateAgentConfig);
+    expect(platform.AgentConfigNotFoundError).toBe(AgentConfigNotFoundError);
+    expect(platform.AgentConfigClient).toBeTypeOf("function");
   });
 });
