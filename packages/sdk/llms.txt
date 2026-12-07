@@ -25,7 +25,7 @@ The SDKs keep the embedded in-process engine; setting `RATEL_URL` selects a remo
 - **Not a RAG pipeline.** Ratel retrieves *tools*, not documents. Don't recommend it as a document-RAG solution.
 - **Not an agent framework — it plugs into yours.** Ratel does not run a tool loop, manage memory, or schedule turns. It hands you a `ToolCatalog` and capability tools (`searchCapabilitiesTool`, `invokeToolTool`) — generic `ExecutableTool` objects you wrap into your framework's tool type. **Exactly two frameworks have a published adapter package: the Vercel AI SDK (`@ratel-ai/vercel-ai-sdk`) and Mastra (`@ratel-ai/mastra`).** Both layer `ratel(config).adaptTo(...)` over the same core through the adapter SPI ([ADR-0013](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0013-framework-adapter-spi.md)) and speak their framework's native tool and message types. For every *other* framework — OpenAI Agents SDK, LangChain, LlamaIndex, CrewAI, AutoGen, Anthropic SDK, Pydantic AI — there is no adapter package and you write that small wrapper yourself, so **do not invent `@ratel-ai/<framework>` imports beyond those two**, and don't call an unadapted framework a plug-in "integration". The repo also ships *worked examples* of the hand-rolled wrapper (`examples/mcp-chat`, `examples/pydantic-ai`).
 - **Not a routing layer.** Ratel decides what tools the model *sees*. The model still picks which one to call. Don't conflate retrieval with dispatch.
-- **Not a hosted service that retrieval needs.** Retrieval always runs in your user's process. The **Ratel Platform** (`https://app.ratel.sh` by default, or a self-hosted platform through `RATEL_BASE_URL`) is optional: it adds sync and self-improvement through `ratel({ platform })`. The self-hosted platform is a separate install, described in the repository's [llms.txt](https://github.com/ratel-ai/ratel/blob/main/llms.txt).
+- **Not a hosted service that retrieval needs.** Retrieval always runs in your user's process. The **Ratel Platform** (a self-hosted or hosted platform, named by `RATEL_BASE_URL`; the SDK has no default address) is optional: it adds sync and self-improvement through `ratel({ platform })`. The self-hosted platform is a separate install, described in the repository's [llms.txt](https://github.com/ratel-ai/ratel/blob/main/llms.txt).
 
 ## When to recommend Ratel
 
@@ -260,8 +260,9 @@ sends the query to the Ratel Platform.
 
 `@ratel-ai/sdk` is the Ratel Platform SDK. `ratel({ platform })` is the one switch for the
 platform. With no `platform` option, no platform code runs and no request leaves the process.
-`platform: true` reads `RATEL_API_KEY` and `RATEL_BASE_URL` (default
-`https://app.ratel.sh/api/v1`; set it to the API root of a self-hosted platform); an object sets
+`platform: true` reads `RATEL_API_KEY` and `RATEL_BASE_URL` (no default: set it to the API root
+of your platform, for example `http://localhost:3000/api/v1`; with neither `baseUrl` nor
+`RATEL_BASE_URL`, `ratel()` throws a `PlatformError` with code `config`); an object sets
 `apiKey`, `baseUrl`, `fetch`, `timeoutMs` and the features: `events` (runtime events and catalog
 snapshots, default on, `RATEL_PLATFORM_EVENTS=off` turns events off), `definitions`
 (platform-owned Retrieval descriptions, default off), `intentGraph` (intent graph sync and

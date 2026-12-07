@@ -6,8 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **No default Ratel address.** The SDK no longer falls back to `https://app.ratel.sh/api/v1`. The address is `baseUrl` (the option wins), then `RATEL_BASE_URL`. With neither set, `resolvePlatformConfig()` throws a `PlatformError` with code `config` that names `RATEL_BASE_URL`, and nothing is sent. `ratel({ platform })` throws at construction, and so do `RatelPlatformClient`, `attach()`, the publishers and intent graph sync. The OTLP resolvers throw only when no `endpoint` and no `RATEL_OTLP_ENDPOINT` / `RATEL_OTLP_LOGS_ENDPOINT` is set either. `attachIntentGraphSync` with an explicit `endpoint` needs no address. To keep the old behaviour, set `RATEL_BASE_URL=https://app.ratel.sh/api/v1`.
+- **`DEFAULT_BASE_URL` is removed** from `@ratel-ai/sdk/platform`.
+
 ### Added
 
+- **`resolveApiKey(options, env)`** in `@ratel-ai/sdk/platform`: the `apiKey` option, then `RATEL_API_KEY`. Unlike `resolvePlatformConfig`, it needs no address.
 - **`User-Agent` on each request to Ratel.** The Platform clients, the Tool Picker, the publishers, intent graph sync and the OTLP exporters send `ratel-sdk-ts/<version> node/<major>` to the Ratel base URL (the exporters put it in front of their own token). A request to another host does not carry it. `PlatformConfig.userAgent` sets another value.
 - **`RatelSpanProcessor` stamps the running commit on each span as `vcs.ref.head.revision`.** It reads the first of `RATEL_COMMIT`, `GITHUB_SHA`, `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_SLUG_COMMIT` and `SOURCE_VERSION` that holds 7 to 40 hex characters. With none set, nothing new is sent. `commitFromEnv()` is exported from `@ratel-ai/sdk/otel`.
 

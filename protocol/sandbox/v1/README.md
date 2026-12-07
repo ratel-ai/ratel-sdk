@@ -86,7 +86,7 @@ The smoke check of each version runs `input.example` with simulated tools.
 ## Platform API
 
 The `ratel` CLI calls these routes with a project key (`Authorization: Bearer $RATEL_API_KEY`).
-`RATEL_BASE_URL` is the API root, with `/api/v1` (default `https://app.ratel.sh/api/v1`).
+`RATEL_BASE_URL` is the API root, with `/api/v1`. It is required: there is no default.
 
 Push (`ratel push`):
 

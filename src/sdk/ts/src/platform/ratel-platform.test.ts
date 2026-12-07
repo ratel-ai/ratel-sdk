@@ -142,18 +142,32 @@ describe("ratel({ platform })", () => {
     await r.platform.close();
   });
 
-  it("sends each request to https://app.ratel.sh/api/v1 with no baseUrl", async () => {
+  it("throws at construction with no baseUrl and no RATEL_BASE_URL, and sends nothing", () => {
     vi.stubEnv("RATEL_BASE_URL", "");
     const { mock, requests, fetch } = recordingPlatform();
-    const r = ratel({ platform: { apiKey: mock.apiKey, fetch } });
-    await r.tools.register(DEPLOY);
-    r.tools.search("deploy", 3);
+    let thrown: unknown;
+    try {
+      ratel({ platform: { apiKey: mock.apiKey, fetch } });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(PlatformError);
+    expect((thrown as PlatformError).code).toBe("config");
+    expect((thrown as PlatformError).message).toMatch(/RATEL_BASE_URL/);
+    expect(requests).toEqual([]);
+  });
+
+  it("sends each request to an explicit baseUrl over RATEL_BASE_URL", async () => {
+    vi.stubEnv("RATEL_BASE_URL", "https://env.ratel.test/api/v1");
+    const { mock, requests, fetch } = recordingPlatform();
+    const r = ratel({
+      platform: { apiKey: mock.apiKey, baseUrl: "https://opt.ratel.test/api/v1", fetch },
+    });
     await r.platform.skills.list();
     await r.platform.flush();
 
-    expect(requests).toContain("GET https://app.ratel.sh/api/v1/skills");
-    expect(requests).toContain("POST https://app.ratel.sh/api/v1/events");
-    expect(requests.every((request) => request.includes(" https://app.ratel.sh/api/v1/"))).toBe(
+    expect(requests).toContain("GET https://opt.ratel.test/api/v1/skills");
+    expect(requests.every((request) => request.includes(" https://opt.ratel.test/api/v1/"))).toBe(
       true,
     );
     await r.platform.close();

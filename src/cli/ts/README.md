@@ -18,7 +18,7 @@ You need Docker for `ratel push` and `ratel run --local`. You need a project key
 | Variable | Use |
 |---|---|
 | `RATEL_API_KEY` | A project key of Ratel (`ratel push`, `ratel run`) |
-| `RATEL_BASE_URL` | The API root of Ratel, with `/api/v1`. Default `https://app.ratel.sh/api/v1` |
+| `RATEL_BASE_URL` | The API root of your Ratel, with `/api/v1` (for example `http://localhost:3000/api/v1`). Required: no default |
 | `RATEL_HEALTH_TIMEOUT_MS` | How long `ratel run --local` waits for `GET /ratel/health`. Default 30000 |
 
 ## `ratel.yaml`

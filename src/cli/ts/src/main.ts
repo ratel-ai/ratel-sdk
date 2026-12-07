@@ -33,7 +33,7 @@ ratel.yaml holds the configuration of the agent (protocol/sandbox/v1).
 
 Environment:
   RATEL_API_KEY   a project key of Ratel (push, run without --local)
-  RATEL_BASE_URL  the API root of Ratel, with /api/v1 (default https://app.ratel.sh/api/v1)
+  RATEL_BASE_URL  the API root of your Ratel, with /api/v1 (required)
 
 --ci, in a GitHub Actions job, also sends the repository, the branch, the pull request, the base
 commit and the diff, so Ratel runs the evals the change touches.
