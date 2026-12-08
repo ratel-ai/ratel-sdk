@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 
 - The package root loads no native code: it reads the capability ids from `@ratel-ai/sdk/tools`.
-- The published `@ratel-ai/sdk` peer is now `>=0.16.0 <1.0.0`: 0.16.0 is the first SDK with `@ratel-ai/sdk/tools`, which `serve`, `withRatel` and `fake` use.
+- The published `@ratel-ai/sdk` peer is now `>=0.17.0 <1.0.0`: 0.17.0 is the first SDK with `@ratel-ai/sdk/tools`, which `serve`, `withRatel` and `fake` use.
 
 ## [0.5.0-rc.2] - 2026-11-22
 

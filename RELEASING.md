@@ -267,8 +267,8 @@ the in-repo SDK version); `publish-ts-adapter` pins the same floor range;
 `npm publish --dry-run` packs locally without contacting the registry, `tag-version-check`
 only inspects the tagged unit, and `verify-install` runs after an immutable publish.
 
-When cutting an adapter release, set `SDK_ADAPTER_PEER_FLOOR` to the SDK version the adapters
-are built against. Never lower it — the floor is a support commitment, true by construction
+When cutting an adapter release, set `SDK_ADAPTER_PEER_FLOOR` (TS) and `SDK_PY_ADAPTER_FLOOR`
+(Python) to the SDK versions the adapters are built against. Never lower it — the floor is a support commitment, true by construction
 only if it matches what the adapters build against. The mechanism is 0.x-only: when the SDK
 reaches 1.0.0, delete it rather than carrying the floor forward (ADR-0020).
 
@@ -284,13 +284,14 @@ therefore needs telemetry-py at **GA**, not at an RC.
 ### Release order of the serve(agent) work
 
 The adapters' `serve`, `withRatel` and `fake` use `@ratel-ai/sdk/tools` and `ratel_ai.tools`,
-which first ship in `@ratel-ai/sdk` and `ratel-ai` **0.16.0**. Every adapter requires that
-version: the TS adapters through `SDK_ADAPTER_PEER_FLOOR` (`>=0.16.0 <1.0.0` at publish), the
-Python adapters through `ratel-ai>=0.16.0` in their `pyproject.toml`.
-`pin-adapter-sdk-peer.test.mjs` checks that the two floors agree. Release in this order, and
+which first ship in `@ratel-ai/sdk` **0.17.0** and `ratel-ai` **0.16.0** (the SDKs version
+independently). Every adapter requires that version: the TS adapters through
+`SDK_ADAPTER_PEER_FLOOR` (`>=0.17.0 <1.0.0` at publish), the Python adapters through
+`ratel-ai>=0.16.0` in their `pyproject.toml`, which must equal `SDK_PY_ADAPTER_FLOOR`.
+`pin-adapter-sdk-peer.test.mjs` checks each floor against its in-repo SDK. Release in this order, and
 wait for each publication to be on its registry before the next tag:
 
-1. **The SDKs:** `sdk-ts` and `sdk-py` at 0.16.0 (with `telemetry-ts` / `telemetry-py` first,
+1. **The SDKs:** `sdk-ts` at 0.17.0 and `sdk-py` at 0.16.0 (with `telemetry-ts` / `telemetry-py` first,
    if their pins moved).
 2. **The adapters:** `vercel-ai-sdk`, `mastra`, `eve`, `openai-agents-ts`, `langgraph-ts`,
    `claude-agent-sdk-ts` on npm, and `pydantic-ai-py`, `openai-agents-py`, `langgraph-py`,

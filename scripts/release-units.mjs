@@ -291,10 +291,15 @@ export function dirOf(unit) {
 // Floor of the published `@ratel-ai/sdk` peer on every TS adapter. Source manifests
 // stay `workspace:^`; pin-adapter-sdk-peer.mjs rewrites this range at publish.
 // Never lower it; bump it to the SDK the adapters are built against when cutting
-// an adapter release (ADR-0020). 0.16.0 is the first SDK with @ratel-ai/sdk/tools,
-// the core of every adapter's serve(agent), withRatel and fake.
-export const SDK_ADAPTER_PEER_FLOOR = "0.16.0";
+// an adapter release (ADR-0020). 0.17.0 is the first @ratel-ai/sdk with
+// @ratel-ai/sdk/tools, the core of every adapter's serve(agent), withRatel and fake.
+export const SDK_ADAPTER_PEER_FLOOR = "0.17.0";
 export const SDK_ADAPTER_PEER_RANGE = `>=${SDK_ADAPTER_PEER_FLOOR} <1.0.0`;
+
+// Floor of `ratel-ai` in every Python adapter's pyproject.toml (`ratel-ai>=<floor>`).
+// The SDKs version independently (ADR-0008): 0.16.0 is the first ratel-ai with
+// ratel_ai.tools. Same rules as SDK_ADAPTER_PEER_FLOOR.
+export const SDK_PY_ADAPTER_FLOOR = "0.16.0";
 
 // Accepted release version: semver with an optional `-rc.N` pre-release.
 export const SEMVER = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;

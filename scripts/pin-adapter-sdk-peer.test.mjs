@@ -10,6 +10,7 @@ import {
   dirOf,
   SDK_ADAPTER_PEER_FLOOR,
   SDK_ADAPTER_PEER_RANGE,
+  SDK_PY_ADAPTER_FLOOR,
 } from "./release-units.mjs";
 
 test("writes the floor range over the SDK peer and dev, leaving every other dep alone", () => {
@@ -79,19 +80,26 @@ test("each new TS adapter of the stack has only the SDK as a workspace dependenc
   }
 });
 
-test("the TS floor is not above the in-repo SDK, and every Python adapter requires the same ratel-ai floor", () => {
+test("each floor is not above its in-repo SDK, and every Python adapter requires the ratel-ai floor", () => {
   const root = join(import.meta.dirname, "..");
-  const sdk = JSON.parse(readFileSync(join(root, "src/sdk/ts/package.json"), "utf8")).version;
-  const parts = (v) => v.split("-")[0].split(".").map(Number);
-  const [f, s] = [parts(SDK_ADAPTER_PEER_FLOOR), parts(sdk)];
-  const cmp = f[0] - s[0] || f[1] - s[1] || f[2] - s[2];
-  assert.ok(cmp <= 0, `SDK_ADAPTER_PEER_FLOOR ${SDK_ADAPTER_PEER_FLOOR} is above the in-repo SDK ${sdk}`);
+  const sdkTs = JSON.parse(readFileSync(join(root, "src/sdk/ts/package.json"), "utf8")).version;
+  const sdkPy = readFileSync(join(root, "src/sdk/python/pyproject.toml"), "utf8").match(
+    /^version\s*=\s*"([^"]+)"/m,
+  )[1];
+  const parts = (v) => v.split(/-|rc/)[0].split(".").map(Number);
+  const notAbove = (floor, sdk, name) => {
+    const [f, s] = [parts(floor), parts(sdk)];
+    const cmp = f[0] - s[0] || f[1] - s[1] || f[2] - s[2];
+    assert.ok(cmp <= 0, `${name} ${floor} is above the in-repo SDK ${sdk}`);
+  };
+  notAbove(SDK_ADAPTER_PEER_FLOOR, sdkTs, "SDK_ADAPTER_PEER_FLOOR");
+  notAbove(SDK_PY_ADAPTER_FLOOR, sdkPy, "SDK_PY_ADAPTER_FLOOR");
   for (const unit of ADAPTER_UNITS.pypi) {
     const file = join(root, dirOf(unit), "pyproject.toml");
     // A Python adapter lands in its own PR of the stack; check the ones present here.
     if (!existsSync(file)) continue;
     const match = readFileSync(file, "utf8").match(/"ratel-ai>=([^,"]+)/);
     assert.ok(match, `${file} must require ratel-ai>=<floor>`);
-    assert.equal(match[1], SDK_ADAPTER_PEER_FLOOR, `${unit}: the ratel-ai floor and SDK_ADAPTER_PEER_FLOOR move together`);
+    assert.equal(match[1], SDK_PY_ADAPTER_FLOOR, `${unit}: the ratel-ai floor and SDK_PY_ADAPTER_FLOOR move together`);
   }
 });
