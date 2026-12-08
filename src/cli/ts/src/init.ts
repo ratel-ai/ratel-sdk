@@ -451,7 +451,7 @@ function addLiftSkill(
     plan.next.splice(
       -1,
       0,
-      `init did not write the lift skill ${shown}: ${skill.missing}. Set RATEL_API_KEY (and RATEL_BASE_URL for your own Ratel) and run ratel init again; it keeps the files that exist.`,
+      `init did not write the lift skill ${shown}: ${skill.missing.replace(/\.+$/, "")}. Set RATEL_API_KEY and RATEL_BASE_URL (the API root of your Ratel, with /api/v1) and run ratel init again; it keeps the files that exist.`,
     );
     return;
   }

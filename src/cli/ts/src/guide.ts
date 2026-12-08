@@ -57,13 +57,13 @@ export function guideExit(result: GuideResult): number {
 
 /**
  * The lift skill of the Ratel of `RATEL_BASE_URL` (`ratel-lift`, the recipe that lifts an agent
- * out of its app), for `ratel init` to write; or why it did not come. It never throws: init
- * writes its other files either way.
+ * out of its app), for `ratel init` to write; or why it did not come. The client resolves the key
+ * and the address as `ratel push` does: without `RATEL_API_KEY` or `RATEL_BASE_URL` nothing is
+ * asked. It never throws: init writes its other files either way.
  */
 export async function liftSkill(
   env: Record<string, string | undefined>,
 ): Promise<{ text: string } | { missing: string }> {
-  if (!env.RATEL_API_KEY) return { missing: "RATEL_API_KEY is not set" };
   try {
     const text = await platformClient(env).text(`${GUIDES.evals}?skill=ratel-lift`);
     return text === null

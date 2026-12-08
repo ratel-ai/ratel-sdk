@@ -126,6 +126,13 @@ describe("ratel guide evals", () => {
     expect(requests).toHaveLength(0);
   });
 
+  it("stops with a usage error without RATEL_BASE_URL, before any call", async () => {
+    expect(await ratel(["guide", "evals"], { RATEL_BASE_URL: "" })).toBe(2);
+    expect(err).toContain("RATEL_BASE_URL is not set");
+    expect(out).toBe("");
+    expect(requests).toHaveLength(0);
+  });
+
   it("is in the last step that ratel init prints", () => {
     const dir = mkdtempSync(join(tmpdir(), "ratel-guide-"));
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "a" }));
@@ -194,6 +201,18 @@ describe("ratel init writes the lift skill", () => {
     expect(await initIn(older)).toBe(0);
     expect(existsSync(join(older, SKILL_PATH))).toBe(false);
     expect(JSON.parse(out).next.join("\n")).toContain("no lift skill");
+  });
+
+  it("asks for nothing without RATEL_BASE_URL, and says that it is always needed", async () => {
+    const dir = repo();
+    expect(await initIn(dir, [], { RATEL_BASE_URL: "" })).toBe(0);
+    expect(existsSync(join(dir, SKILL_PATH))).toBe(false);
+    expect(existsSync(join(dir, "ratel.yaml"))).toBe(true);
+    expect(requests).toHaveLength(0);
+    const next = JSON.parse(out).next.join("\n");
+    expect(next).toContain("RATEL_BASE_URL is not set");
+    expect(next).toContain("Set RATEL_API_KEY and RATEL_BASE_URL");
+    expect(next).not.toContain("for your own Ratel");
   });
 
   it("asks for nothing with --print-prompt", async () => {

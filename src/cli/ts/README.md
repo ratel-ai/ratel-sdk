@@ -122,10 +122,11 @@ reads, and from the model SDKs in the dependencies. It never reads a value. It k
 exists (a symlink counts) unless you pass `--force`, and it prints what to do next, ending with
 `ratel doctor`, `ratel push` and `ratel guide evals`. The adapters are listed in [`src/adapters`](../../adapters/README.md).
 
-With `RATEL_API_KEY` set, it also writes `.claude/skills/ratel-lift/SKILL.md` in the folder where
-it runs: the lift skill of the Ratel of `RATEL_BASE_URL`, the recipe a coding agent follows to
-lift the agent out of its app. Without a key, or from a Ratel that has no lift skill, it writes
-the other files and says why in the next steps.
+With `RATEL_API_KEY` and `RATEL_BASE_URL` set, it also writes `.claude/skills/ratel-lift/SKILL.md`
+in the folder where it runs: the lift skill of the Ratel of `RATEL_BASE_URL`, the recipe a coding
+agent follows to lift the agent out of its app. Without either variable it asks Ratel nothing.
+Then, or from a Ratel that has no lift skill, it writes the other files and says why in the next
+steps.
 
 ### `--ci`: the GitHub workflow
 
@@ -200,7 +201,8 @@ ratel guide evals [--json]
 It prints the steps that set up evals for an agent (a dataset from its traces, scorers, a run, a
 baseline), as the Ratel of `RATEL_BASE_URL` serves them at `GET /api/v1/evals/setup-guide`: the
 same text as its MCP tool `evals_setup_guide`. It needs `RATEL_API_KEY`, a project key with the
-`evals:read` scope. A Ratel without the guide (an older version, or evals off for the project)
+`evals:read` scope, and `RATEL_BASE_URL`: without either it stops with a usage error (exit 2)
+before any call. A Ratel without the guide (an older version, or evals off for the project)
 answers 404: the command says so, prints a link to these docs and exits 3. `ratel init` points at
 it in its last step.
 
