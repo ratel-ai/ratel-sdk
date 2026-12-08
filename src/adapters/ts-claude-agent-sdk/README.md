@@ -101,8 +101,9 @@ It serves `POST /ratel/run` (see `serve` of `@ratel-ai/sdk/serve`). For each run
 Each tool of an in-process server answers in the mode of the run:
 
 - `simulated` answers from its fake. With no fake, the model gets an error `no_fake` and the
-  handler does not run. In a Ratel sandbox (`RATEL_BASE_URL` set), Ratel's simulator answers
-  instead.
+  handler does not run. In Ratel's run container (`RATEL_SECRET_NAMES` defined, also when
+  empty, and `RATEL_BASE_URL` set), Ratel's simulator answers instead. A local run with
+  `RATEL_BASE_URL` and `RATEL_API_KEY` set still gets `no_fake`.
 - `recorded` answers from the fixture of the run with the same name and arguments. With no
   fixture, the model gets an error `no_fixture`.
 - `live` runs the handler.
