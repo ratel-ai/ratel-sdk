@@ -373,9 +373,10 @@ Each framework package exports `serve(agent, fakes=[...])`, `with_ratel(agent)` 
   and context functions.
 
 A simulated tool answers from its fake: the `fakes` of `ratel_tools`, else the run's
-(`use_run_fakes`), by the tool or by its name. Without one, it asks Ratel's simulator inside a
-Ratel sandbox (`RATEL_BASE_URL` set), and fails with `no_fake` elsewhere. A context function of
-`tool(name, execute)` takes the run's fake of its name.
+(`use_run_fakes`), by the tool or by its name. Without one, it asks Ratel's simulator inside
+Ratel's run container (`RATEL_SECRET_NAMES` defined, also when empty, and `RATEL_BASE_URL` set),
+and fails with `no_fake` elsewhere, also in a local run with `RATEL_BASE_URL` and `RATEL_API_KEY`
+set. A context function of `tool(name, execute)` takes the run's fake of its name.
 
 ```python
 from ratel_ai.serve import serve

@@ -1919,9 +1919,10 @@ on, and the run records its last value.
 
 A simulated tool answers from its fake: the `fakes` of `ratelTools`, else the run's (the eval
 entry gives them, `useRunFakes()`), by the tool object or by its name. Without one, it asks Ratel's
-simulator inside a Ratel sandbox (`RATEL_BASE_URL` set), and fails with `no_fake` elsewhere. A
-context function of `tool(name, { execute })` takes the run's fake of its name. The subpath never
-loads the native engine.
+simulator inside Ratel's run container (`RATEL_SECRET_NAMES` defined, also when empty, and
+`RATEL_BASE_URL` set), and fails with `no_fake` elsewhere, also in a local run with
+`RATEL_BASE_URL` and `RATEL_API_KEY` set. A context function of `tool(name, { execute })` takes
+the run's fake of its name. The subpath never loads the native engine.
 
 ```ts
 import { serve } from "@ratel-ai/sdk/serve";

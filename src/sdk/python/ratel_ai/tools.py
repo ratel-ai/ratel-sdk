@@ -240,7 +240,8 @@ def ratel_tools(
             its tools, or at once inside a run, and again when it changes; never while wrapping
             outside a run.
         fakes: Fakes for mode `simulated`, from `fake`. They win over the run's fakes. Without
-            either, a simulated call asks Ratel's simulator in a Ratel sandbox, and fails with
+            either, a simulated call asks Ratel's simulator in Ratel's run container
+            (``RATEL_SECRET_NAMES`` defined and ``RATEL_BASE_URL`` set), and fails with
             `no_fake` elsewhere.
         send_now: Send the catalog now, also outside a run (once per change). An adapter sets it
             where it wraps on the agent's call path (each run or step), so an agent whose tools
@@ -317,6 +318,18 @@ def _hook_one(
     return hooked
 
 
+def _in_ratel_run_container() -> bool:
+    """True in Ratel's run container.
+
+    Ratel sets ``RATEL_SECRET_NAMES`` (empty when there are no secrets) and ``RATEL_BASE_URL`` in
+    the container of each run and smoke check. A local process with only ``RATEL_BASE_URL`` and
+    ``RATEL_API_KEY`` set is not one, nor is ``ratel run --local``, which never sets
+    ``RATEL_BASE_URL``.
+    """
+    base_url = os.environ.get("RATEL_BASE_URL", "").strip()
+    return "RATEL_SECRET_NAMES" in os.environ and bool(base_url)
+
+
 def _with_modes(
     facts: ToolFacts,
     function: Callable[..., Any],
@@ -329,7 +342,7 @@ def _with_modes(
         found = find()
         if found is not None:
             return _fake(facts.name, function, found[0])
-        if os.environ.get("RATEL_BASE_URL", "").strip():
+        if _in_ratel_run_container():
             return simulate(description=facts.description, schema=facts.input_schema)
         return None
 

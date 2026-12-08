@@ -123,8 +123,9 @@ export interface RatelToolsOptions {
   agent?: string;
   /**
    * Fakes for mode `simulated`, from `fake(tool, fn)`. They win over the run's fakes (the ones
-   * the eval entry gives `serve`). Without either, a simulated call asks Ratel's simulator in a
-   * Ratel sandbox, and fails with `no_fake` elsewhere.
+   * the eval entry gives `serve`). Without either, a simulated call asks Ratel's simulator in
+   * Ratel's run container (`RATEL_SECRET_NAMES` defined and `RATEL_BASE_URL` set), and fails with
+   * `no_fake` elsewhere.
    */
   fakes?: readonly ToolFake[];
 }
@@ -282,8 +283,16 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
   );
 }
 
-// The fake of one call: the one found, else Ratel's simulator inside a Ratel sandbox, else none
-// (the call fails with `no_fake`).
+// Ratel's run container: Ratel sets `RATEL_SECRET_NAMES` (empty when there are no secrets) and
+// `RATEL_BASE_URL` in the container of each run and smoke check. A local process with only
+// `RATEL_BASE_URL` and `RATEL_API_KEY` set is not one, nor is `ratel run --local`, which never sets
+// `RATEL_BASE_URL`.
+function inRatelRunContainer(): boolean {
+  return process.env.RATEL_SECRET_NAMES !== undefined && !!process.env.RATEL_BASE_URL?.trim();
+}
+
+// The fake of one call: the one found, else Ratel's simulator inside Ratel's run container, else
+// none (the call fails with `no_fake`).
 function fakeHandler(
   facts: ToolFacts,
   found: { fake: unknown } | undefined,
@@ -296,7 +305,7 @@ function fakeHandler(
         ? (answer as (i: unknown, c: ToolCallInfo) => unknown)(input, call)
         : structuredClone(answer);
   }
-  if (process.env.RATEL_BASE_URL?.trim()) {
+  if (inRatelRunContainer()) {
     return simulate({ description: facts.description, schema: facts.inputSchema }) as (
       args: unknown,
       call: ToolCallInfo,

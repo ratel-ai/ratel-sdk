@@ -83,6 +83,7 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Logger]:
 
     monkeypatch.setattr(tools_module, "_sent_hashes", {})
     monkeypatch.delenv("RATEL_BASE_URL", raising=False)
+    monkeypatch.delenv("RATEL_SECRET_NAMES", raising=False)
     calls.clear()
     yield logger
 
@@ -422,7 +423,7 @@ def test_live_runs_the_tool(start: Callable[..., str]) -> None:
     assert calls == [{"order_id": "42"}]
 
 
-def test_no_fake_outside_a_ratel_sandbox(start: Callable[..., str]) -> None:
+def test_no_fake_outside_ratels_run_container(start: Callable[..., str]) -> None:
     def run(args: RunArgs) -> Any:
         try:
             return ratel_tools([refund_order])[0](order_id="42")
@@ -433,9 +434,9 @@ def test_no_fake_outside_a_ratel_sandbox(start: Callable[..., str]) -> None:
     assert calls == []
 
 
-def test_asks_ratels_simulator_in_a_ratel_sandbox(
-    start: Callable[..., str], monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def simulator(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """A Ratel API that answers each simulate call, on RATEL_BASE_URL, with RATEL_API_KEY set."""
     seen: list[str] = []
 
     class Simulator(BaseHTTPRequestHandler):
@@ -455,13 +456,36 @@ def test_asks_ratels_simulator_in_a_ratel_sandbox(
     server = HTTPServer(("127.0.0.1", 0), Simulator)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    monkeypatch.setenv("RATEL_BASE_URL", f"http://127.0.0.1:{server.server_port}/api/v1")
+    monkeypatch.setenv("RATEL_API_KEY", "rtl_project-key")
     try:
-        monkeypatch.setenv("RATEL_BASE_URL", f"http://127.0.0.1:{server.server_port}/api/v1")
-        monkeypatch.setenv("RATEL_API_KEY", "rtl_run_test-token")
-        body = post(start(lambda args: ratel_tools([refund_order])[0](order_id="42")), {})
+        yield seen
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_no_fake_in_a_local_run_with_base_url_and_api_key_set(
+    start: Callable[..., str], simulator: list[str]
+) -> None:
+    def run(args: RunArgs) -> Any:
+        try:
+            return ratel_tools([refund_order])[0](order_id="42")
+        except ToolCallError as error:
+            return error.code
+
+    assert post(start(run), {})["output"] == "no_fake"
+    assert simulator == []
+    assert calls == []
+
+
+def test_asks_ratels_simulator_in_ratels_run_container(
+    start: Callable[..., str], simulator: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = simulator
+    # Ratel sets it in each run container, empty when the agent has no secrets.
+    monkeypatch.setenv("RATEL_SECRET_NAMES", "")
+    body = post(start(lambda args: ratel_tools([refund_order])[0](order_id="42")), {})
     assert body["output"] == {"status": "simulated by Ratel"}
     assert seen == ["/api/v1/sandbox-runs/r/simulate"]
     assert calls == []

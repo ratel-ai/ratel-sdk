@@ -307,7 +307,7 @@ describe("the modes", () => {
     expect(realRefund).toHaveBeenCalledOnce();
   });
 
-  it("fails with no_fake outside a Ratel sandbox when a simulated tool has no fake", async () => {
+  it("fails with no_fake outside Ratel's run container when a simulated tool has no fake", async () => {
     vi.stubEnv("RATEL_BASE_URL", "");
     const hooked = ratelTools(tools(), mapping);
     const { body } = await runOnce({}, () =>
@@ -317,7 +317,8 @@ describe("the modes", () => {
     expect(realRefund).not.toHaveBeenCalled();
   });
 
-  it("asks Ratel's simulator in a Ratel sandbox when a simulated tool has no fake", async () => {
+  // A Ratel API that answers each simulate call, on RATEL_BASE_URL, with RATEL_API_KEY set.
+  async function simulator(): Promise<Array<{ url?: string; body: unknown }>> {
     const seen: Array<{ url?: string; body: unknown }> = [];
     const server: Server = createServer(async (req: IncomingMessage, res) => {
       let text = "";
@@ -332,7 +333,26 @@ describe("the modes", () => {
       "RATEL_BASE_URL",
       `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`,
     );
-    vi.stubEnv("RATEL_API_KEY", "rtl_run_test-token");
+    vi.stubEnv("RATEL_API_KEY", "rtl_project-key");
+    return seen;
+  }
+
+  it("fails with no_fake in a local run with RATEL_BASE_URL and RATEL_API_KEY set", async () => {
+    const seen = await simulator();
+    vi.stubEnv("RATEL_SECRET_NAMES", undefined);
+    const hooked = ratelTools(tools(), mapping);
+    const { body } = await runOnce({}, () =>
+      refund(hooked).catch((e: { code?: string }) => e.code),
+    );
+    expect(body.output).toBe("no_fake");
+    expect(seen).toEqual([]);
+    expect(realRefund).not.toHaveBeenCalled();
+  });
+
+  it("asks Ratel's simulator in Ratel's run container when a simulated tool has no fake", async () => {
+    const seen = await simulator();
+    // Ratel sets it in each run container, empty when the agent has no secrets.
+    vi.stubEnv("RATEL_SECRET_NAMES", "");
 
     const hooked = ratelTools(tools(), mapping);
     const { body } = await runOnce({}, () => refund(hooked));
