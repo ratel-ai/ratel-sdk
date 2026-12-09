@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import asyncio
 import contextvars
+import dataclasses
+import datetime
 import json
 import shutil
 import subprocess
@@ -135,6 +137,45 @@ def test_runs_an_async_run_function(start: Callable[..., str]) -> None:
 
     base = start(run)
     assert post(base, request()) == (200, {"output": {"async": {"message": "hi"}}, "toolCalls": []})
+
+
+def test_a_client_made_in_one_run_still_works_in_the_next(start: Callable[..., str]) -> None:
+    # A model client (AsyncOpenAI, an MCP session) keeps the loop of the run that made it.
+    client: dict[str, Any] = {}
+
+    async def run(args: RunArgs) -> Any:
+        if "loop" not in client:
+            client["loop"] = asyncio.get_running_loop()
+            client["lock"] = asyncio.Lock()
+        if asyncio.get_running_loop() is not client["loop"] or client["loop"].is_closed():
+            raise RuntimeError("Event loop is closed")
+        async with client["lock"]:
+            await asyncio.sleep(0.001)
+        return "ok"
+
+    base = start(run)
+    assert [post(base, request())[0] for _ in range(3)] == [200, 200, 200]
+
+
+def test_the_run_scope_reaches_an_async_run_on_the_shared_loop(start: Callable[..., str]) -> None:
+    async def run(args: RunArgs) -> Any:
+        await asyncio.sleep(0.001)
+        run_info = current_run()
+        return run_info.run_id if run_info else None
+
+    base = start(run)
+    with ThreadPoolExecutor(4) as pool:
+        bodies = list(pool.map(lambda i: post(base, request(runId=f"r{i}")), range(4)))
+    assert [body["output"] for _, body in bodies] == ["r0", "r1", "r2", "r3"]
+
+
+def test_answers_500_when_the_run_is_cancelled(start: Callable[..., str]) -> None:
+    async def run(args: RunArgs) -> Any:
+        raise asyncio.CancelledError()
+
+    status, body = post(start(run), request())
+    assert status == 500
+    assert body["error"]["code"] == "run_failed"
 
 
 def test_answers_null_when_run_returns_none(start: Callable[..., str]) -> None:
@@ -369,6 +410,35 @@ def test_recorded_matches_a_float_with_a_whole_value_to_an_integer(
     fixture = {"tool": "charge", "args": {"amount": 10}, "result": {"charged": True}}
     body = post(base, request(tools={"charge": {"mode": "recorded"}}, fixtures=[fixture]))[1]
     assert body["output"] == {"charged": True}
+
+
+@dataclasses.dataclass
+class _OrderData:
+    id: str
+    placed: datetime.date
+
+
+def _order_model() -> Any:
+    # pydantic is not a dependency of ratel-ai: the Python 3.9 floor job runs without it.
+    pydantic = pytest.importorskip("pydantic")
+
+    class _OrderModel(pydantic.BaseModel):  # type: ignore[misc,name-defined]
+        id: str
+        placed: datetime.date
+
+    return _OrderModel
+
+
+@pytest.mark.parametrize("kind", ["model", "dataclass"])
+def test_recorded_matches_structured_args_as_json(start: Callable[..., str], kind: str) -> None:
+    # A typed tool gets a model or a dataclass; the fixture holds the model's JSON arguments.
+    order = _order_model() if kind == "model" else _OrderData
+    base = start(charge_run(order=order(id="A1", placed=datetime.date(2024, 1, 2))))
+    args = {"order": {"id": "A1", "placed": "2024-01-02"}}
+    fixture = {"tool": "charge", "args": args, "result": {"charged": True}}
+    body = post(base, request(tools={"charge": {"mode": "recorded"}}, fixtures=[fixture]))[1]
+    assert body["output"] == {"charged": True}
+    assert body["toolCalls"][0]["args"] == args
 
 
 def test_recorded_matches_a_nested_float_with_a_whole_value(start: Callable[..., str]) -> None:

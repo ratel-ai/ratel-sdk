@@ -16,6 +16,7 @@ Only wiring an exporter needs the extra.
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import sys
@@ -561,7 +562,7 @@ def _init_locked(
 
     try:
         from opentelemetry import _logs, trace
-        from opentelemetry._logs._internal import ProxyLoggerProvider
+        proxy_logger_provider = _proxy_logger_provider_class()
         from opentelemetry.sdk._logs import LoggerProvider
         from opentelemetry.sdk.resources import SERVICE_NAME, Resource
         from opentelemetry.sdk.trace import TracerProvider
@@ -582,7 +583,7 @@ def _init_locked(
         return cast("TelemetryHandle", owned)
     if not isinstance(current_provider, ProxyTracerProvider):
         raise _foreign_provider_error()
-    if not isinstance(_logs.get_logger_provider(), ProxyLoggerProvider):
+    if not isinstance(_logs.get_logger_provider(), proxy_logger_provider):
         raise _foreign_provider_error()
     cfg = resolve_otlp_config(
         api_key=api_key,
@@ -790,3 +791,18 @@ def content_capture_mode(env: Mapping[str, str] | None = None) -> ContentCapture
         return ContentCapture.NO_CONTENT
     parsed = _parse_content_capture(raw)
     return parsed if parsed is not None else ContentCapture.NO_CONTENT
+
+
+def _proxy_logger_provider_class() -> type:
+    """The class of OpenTelemetry's default global logger provider, before one is set.
+
+    OpenTelemetry 1.46 moved the logs API from `opentelemetry._logs` to `opentelemetry.logs`.
+    """
+    for module in ("opentelemetry.logs._internal", "opentelemetry._logs._internal"):
+        try:
+            found = getattr(importlib.import_module(module), "ProxyLoggerProvider", None)
+        except ImportError:
+            continue
+        if isinstance(found, type):
+            return found
+    raise ModuleNotFoundError(_EXTRA_HINT)

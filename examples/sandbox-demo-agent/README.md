@@ -1,30 +1,28 @@
 # `examples/sandbox-demo-agent`: a support agent in a Docker image for Ratel (TypeScript)
 
-A support agent with a read-only tool (`lookup_order`) and a tool with a side effect
-(`refund_order`). `serve(run)` of [`@ratel-ai/sdk/serve`](../../src/sdk/ts/README.md) makes the
-image answer the run contract ([`protocol/sandbox/v1`](../../protocol/sandbox/v1/README.md)), and
-`ratel.yaml` holds its configuration: the input example, the parameters `model` and `tone`, the
-secret `ANTHROPIC_API_KEY`, the tool modes and the network allow-list.
+A support agent on the Vercel AI SDK (a `ToolLoopAgent`) with a read-only tool (`lookup_order`)
+and a tool with a side effect (`refund_order`). `serve(agent, { fakes })` of
+[`@ratel-ai/vercel-ai-sdk`](../../src/adapters/ts-vercel-ai-sdk/README.md) makes the image answer
+the run contract ([`protocol/sandbox/v1`](../../protocol/sandbox/v1/README.md)), and `ratel.yaml`
+holds its configuration: the input example, the parameters `model` and `tone`, the secret
+`ANTHROPIC_API_KEY`, the tool modes and the network allow-list.
 
 ```ts
-// src/agent.ts
-const tools = {
-  lookup_order: tool("lookup_order", { execute: lookupOrder, fake: simulate({ description: "Reads one order." }) }),
-  refund_order: tool("refund_order", {
-    execute: refundOrder, // the real refund: it prints REAL REFUND
-    fake: ({ order_id }) => ({ order_id, status: "refunded" }),
-  }),
-};
+// src/agent.ts: the entry point of the image, and the only file with fakes
+import { fake, serve } from "@ratel-ai/vercel-ai-sdk";
+import { createAgent, tools } from "./support-agent.js";
 
-serve(async ({ input, params, traceparent }) =>
-  answer(input.message, { tools, model: params.model, tone: params.tone, parent: parentOf(traceparent) }),
-);
+serve(createAgent(), {
+  fakes: [fake(tools.refund_order, ({ order_id }) => ({ order_id, status: "refunded" }))],
+});
 ```
 
-`ratel.yaml` sets `refund_order` to `simulated`, so a run answers from `fake` and never prints
-`REAL REFUND`. The response lists each tool call with its mode. `lookup_order` is `live`. Set it to
-`simulated` and `simulate()` asks Ratel for the answer: the container posts the call to `$RATEL_BASE_URL/sandbox-runs/<runId>/simulate` with the run token, and Ratel answers from a
-recorded call with the same arguments or from its model.
+`createAgent()` (`src/support-agent.ts`) builds the `ToolLoopAgent`. Its `callOptionsSchema` takes
+the run's params `model` and `tone`. `ratel.yaml` sets `refund_order` to `simulated`, so a run
+answers from the fake and never prints `REAL REFUND`. The response lists each tool call with its
+mode, and the agent's tools. `lookup_order` is `live`. Set it to `simulated` and Ratel's simulator
+answers it: the container posts the call to `$RATEL_BASE_URL/sandbox-runs/<runId>/simulate` with
+the run token, and Ratel answers from a recorded call with the same arguments or from its model.
 
 ## Build, run on this machine, push
 
@@ -51,7 +49,8 @@ value is in this folder.
 ## Traces
 
 Ratel gives each run container `RATEL_BASE_URL` (the API root of the Ratel that started the run)
-and `RATEL_API_KEY` (a run token). `src/otlp.ts` sends the traces to `$RATEL_BASE_URL/traces`, so a
+and `RATEL_API_KEY` (a run token). `src/telemetry.ts` registers `RatelOtelIntegration`, so the AI
+SDK's `gen_ai.*` spans join the trace of the run. `src/otlp.ts` sends the traces to `$RATEL_BASE_URL/traces`, so a
 run on any Ratel sends its traces back to that Ratel with no change here. `RATEL_OTLP_ENDPOINT`
 replaces that address. With neither (`pnpm start` with no env), the agent exports nothing.
 
@@ -78,12 +77,13 @@ its comment. Then the agent calls `lookup_order` and refuses the refund.
 ```
 ratel.yaml             the configuration of the agent on Ratel
 Dockerfile             the image: node:24-slim and dist/agent.cjs
-src/agent.ts           the entry point of the image: serve(run) and the tools
-src/support-agent.ts   the agent: the model loop and its spans
-src/tools.ts           the two tools
+src/agent.ts           the entry point of the image: serve(agent, { fakes })
+src/support-agent.ts   the agent: createAgent() and the two AI SDK tools
+src/tools.ts           the shop: the real lookup and the real refund
 src/prompt.ts          the prompt, with the weak line
-src/telemetry.ts       OpenTelemetry providers
+src/telemetry.ts       the OpenTelemetry provider and the AI SDK's telemetry
 src/otlp.ts            where the traces go: RATEL_OTLP_ENDPOINT, else RATEL_BASE_URL/traces
 src/main.ts            a run on your machine with the real tools
-test/agent.test.ts     a fake model: refund_order is simulated and the real refund never runs
+test/agent.test.ts     a fake model: refund_order is simulated and the real refund never runs;
+                       the params reach the model
 ```

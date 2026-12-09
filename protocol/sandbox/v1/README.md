@@ -38,25 +38,38 @@ Ratel starts each container with the values of the secrets of `ratel.yaml` as en
 variables, and sets `RATEL_SECRET_NAMES` to their names, separated by commas. A server never
 returns the value of a secret: `@ratel-ai/sdk/serve` redacts them from each response.
 
+`RATEL_SECRET_NAMES` is set in every run container and smoke check container, also when it is
+empty. Ratel also sets `RATEL_BASE_URL` (the API root, with `/api/v1`) and `RATEL_API_KEY` (the
+token of the run). The tools hook of `@ratel-ai/sdk/tools` and `ratel_ai.tools` takes a process
+as a run container when `RATEL_SECRET_NAMES` is defined and `RATEL_BASE_URL` is set. Only there
+does a simulated tool without a fake call `POST $RATEL_BASE_URL/sandbox-runs/<runId>/simulate`.
+A local process with only `RATEL_BASE_URL` and `RATEL_API_KEY` set gets `no_fake`. `ratel run
+--local` sets `RATEL_SECRET_NAMES` but not `RATEL_BASE_URL`, so it gets `no_fake` too.
+
 ## Request
 
-`{v: 1, runId, input, params, tools: {<name>: {mode}}, fixtures: [{tool, args, result}], traceparent?}`
+`{v: 1, runId, input, params, tools: {<name>: {mode, description?}}, fixtures: [{tool, args, result}], traceparent?}`
 
 - `input` and `output` are any JSON. Conversation history belongs in `input`, never in `params`.
 - `params` is a flat object of the parameters that `ratel.yaml` declares.
 - `traceparent` is a W3C trace context. The run continues that trace.
+- `tools.<name>.description`, when present, is the description the model sees for that tool in
+  this run, in place of its own. The tools hook (`ratelTools()`, `ratel_tools()`) applies it.
 
 ## Tool modes
 
 Each tool has a mode for a run: `simulated` (default), `recorded` or `live`.
 
 - `simulated` answers from the fake handler of the tool. With no fake handler the call fails
-  with the code `no_fake`, and the message names the tool.
+  with the code `no_fake`, and the message names the tool. In a run container (see
+  [Environment](#environment)), the tools hook asks Ratel's simulator instead.
 - `recorded` answers from the fixture with the same tool name and the same normalized
   arguments. With no fixture the call fails with the code `no_fixture`.
 - `live` runs the real function.
 
-The response lists each call in `toolCalls` with its mode and its `result` or `error`.
+The response lists each call in `toolCalls` with its mode and its `result` or `error`. When the
+agent declares its tools through the tools hook, `declaredTools` lists their definitions
+(`name`, `description`, `inputSchema`).
 
 ## ratel.yaml
 

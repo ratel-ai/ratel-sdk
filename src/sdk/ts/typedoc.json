@@ -3,7 +3,8 @@
   "entryPoints": [
     "src/index.ts",
     "src/testkit/index.ts",
-    "src/serve/index.ts"
+    "src/serve/index.ts",
+    "src/tools/index.ts"
   ],
   "readme": "none",
   "emit": "none",

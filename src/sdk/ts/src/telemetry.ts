@@ -258,6 +258,35 @@ export function recordCatalogDefinitions(
   }
 }
 
+/** The attribute that names the agent of a catalog definition (OpenTelemetry GenAI). */
+export const GEN_AI_AGENT_NAME = "gen_ai.agent.name";
+
+/**
+ * Send the catalog of one agent (`@ratel-ai/sdk/tools`) as the same `ratel.catalog.definition`
+ * log events that a catalog emits, each with `gen_ai.agent.name`. Unlike
+ * {@link recordCatalogDefinitions}, it needs no opt-in and ignores the content-capture switch: a
+ * tool definition is code, not conversation. It sends every definition: the caller sends a
+ * catalog only when its hash changed.
+ */
+export function recordAgentCatalogDefinitions(
+  agent: string,
+  definitions: readonly CatalogDefinitionInput[],
+): void {
+  for (const definition of definitions) {
+    let attributes: Record<string, AnyValue> | undefined;
+    try {
+      attributes = catalogDefinitionAttributes("tool", definition);
+    } catch {
+      continue;
+    }
+    if (attributes === undefined) continue;
+    getLogger().emit({
+      eventName: RATEL_CATALOG_DEFINITION,
+      attributes: { ...attributes, [GEN_AI_AGENT_NAME]: agent },
+    });
+  }
+}
+
 function catalogDefinitionAttributes(
   kind: "tool" | "skill" | "fact",
   definition: CatalogDefinitionInput,
