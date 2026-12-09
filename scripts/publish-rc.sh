@@ -24,6 +24,11 @@
 #   mastra -> @ratel-ai/mastra on npm      (npm publish, pnpm-packed locally)
 #   rankers-ts     -> @ratel-ai/rankers-plugin + 5 platform pkgs, npm (npm publish, .node binaries)
 #   rankers-py     -> ratel-ai-rankers-plugin on PyPI      (twine upload, wheels + sdist)
+#   eve | openai-agents-ts | langgraph-ts | claude-agent-sdk-ts
+#                  -> the npm serve(agent) adapters        (npm publish, pnpm-packed locally)
+#     Only their FIRST publication goes through here (npm needs the name before a
+#     Trusted Publisher can be set). The Python adapters need no bootstrap: a PyPI
+#     pending publisher lets release.yml's publish-py-adapter make the first upload.
 # Each unit's version is read from its own manifest via scripts/release-units.mjs
 # (the single source of truth) — units are NOT assumed to share a version.
 #
@@ -36,6 +41,7 @@
 #   scripts/publish-rc.sh --unit core                       [--dry-run]
 #   scripts/publish-rc.sh --unit telemetry-ts               [--dry-run]
 #   scripts/publish-rc.sh --unit vercel-ai-sdk [--tag rc|latest] [--dry-run]
+#   scripts/publish-rc.sh --unit eve [--tag rc|latest] [--dry-run]   (any npm adapter unit)
 #   scripts/publish-rc.sh --unit rankers-ts --from-run <run-id> [--tag rc] [--dry-run]
 #   scripts/publish-rc.sh --unit rankers-py --from-run <run-id> [--dry-run]
 #     (the run: a dry-run `workflow_dispatch` of release.yml for the rankers tag,
@@ -45,7 +51,8 @@
 # Options:
 #   --unit <id>        core | sdk-ts | sdk-py | telemetry-core | telemetry-ts |
 #                      telemetry-py | vercel-ai-sdk | mastra | rankers-ts |
-#                      rankers-py.
+#                      rankers-py | eve | openai-agents-ts | langgraph-ts |
+#                      claude-agent-sdk-ts.
 #                      Repeatable. Default: all.
 #   --from-run <id>    Download all artifacts from the given GH Actions run
 #                      (requires `gh auth login`); tarballs/wheels are found within.
@@ -73,7 +80,9 @@ PINNED_ADAPTERS=0
 # The rankers-ts publish injects optionalDependencies into its live manifest;
 # restored the same way.
 PINNED_RANKERS=0
-trap '[[ $PINNED_ADAPTERS -eq 1 ]] && git -C "$REPO_ROOT" checkout -- src/adapters/ts-mastra/package.json src/adapters/ts-vercel-ai-sdk/package.json; [[ $PINNED_RANKERS -eq 1 ]] && git -C "$REPO_ROOT" checkout -- src/rankers/ts/package.json; true' EXIT
+# The manifests of the serve(agent) adapters pinned by publish_ts_adapter.
+PINNED_EXTRA=""
+trap '[[ $PINNED_ADAPTERS -eq 1 ]] && git -C "$REPO_ROOT" checkout -- src/adapters/ts-mastra/package.json src/adapters/ts-vercel-ai-sdk/package.json; [[ $PINNED_RANKERS -eq 1 ]] && git -C "$REPO_ROOT" checkout -- src/rankers/ts/package.json; [[ -n $PINNED_EXTRA ]] && git -C "$REPO_ROOT" checkout -- $PINNED_EXTRA; true' EXIT
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -82,7 +91,7 @@ while [[ $# -gt 0 ]]; do
     --from-dir) FROM_DIR="$2"; shift 2 ;;
     --tag)      TAG="$2"; shift 2 ;;
     --dry-run)  DRY_RUN=1; shift ;;
-    -h|--help)  sed -n '2,49p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '2,57p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -388,6 +397,39 @@ publish_mastra() {
   echo "==> mastra publish complete"; echo
 }
 
+# ---------- the npm serve(agent) adapters, packed locally ----------
+# eve, OpenAI Agents, LangGraph, Claude Agent SDK: the shape of publish_mastra, for
+# any unit of ADAPTER_UNITS.npm in release-units.mjs. Their only workspace dependency
+# is @ratel-ai/sdk, pinned to the ADR-0020 floor range; the pin refuses any other.
+publish_ts_adapter() {
+  local unit="$1"
+  local dir; dir="$(node "$REPO_ROOT/scripts/release-units.mjs" --dir "$unit")"
+  local name; name="$(node -p "require('$REPO_ROOT/$dir/package.json').name")"
+  local version; version="$(resolve_version "$unit")"
+  echo "===== $unit @ $version (npm) ====="
+  echo "----- $name@$version (npm) -----"
+  local status
+  status="$(curl -sS -o /dev/null -w '%{http_code}' \
+    "https://registry.npmjs.org/${name/\//%2F}/${version}" || echo 000)"
+  if [[ "$status" == "200" ]]; then
+    echo "    already published, skipping npm"; echo; return 0
+  fi
+  if [[ $DRY_RUN -eq 0 ]] && ! npm whoami >/dev/null 2>&1; then
+    echo "error: not logged in to npm. run 'npm login' first." >&2; exit 1
+  fi
+  ( cd "$REPO_ROOT" && pnpm --filter "$name..." run build )
+  PINNED_EXTRA="$PINNED_EXTRA $dir/package.json"
+  ( cd "$REPO_ROOT" && node scripts/pin-adapter-sdk-peer.mjs "$dir/package.json" --no-workspace )
+  local tgz
+  tgz="$( cd "$REPO_ROOT/$dir" && pnpm pack --pack-destination "$(mktemp -d)" | tail -1 )"
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "    [dry-run] npm publish $tgz --access public --tag $TAG --provenance=false"
+  else
+    publish_one_npm "$tgz" || exit 1
+  fi
+  echo "==> $unit publish complete"; echo
+}
+
 # ---------- rankers-ts: npm loader + 5 platform packages, from .node binaries ----------
 # FROM_DIR holds release.yml's `rankers-bindings-*` artifacts: one
 # ratel-rankers.<triple>.node per platform plus the generated index.cjs/.d.cts.
@@ -473,6 +515,10 @@ selected telemetry-ts   && publish_telemetry_ts
 selected telemetry-py   && publish_telemetry_py
 selected vercel-ai-sdk  && publish_vercel_ai_sdk
 selected mastra && publish_mastra
+# The npm serve(agent) adapters (first publication only; then release.yml).
+for u in eve openai-agents-ts langgraph-ts claude-agent-sdk-ts; do
+  if selected "$u"; then publish_ts_adapter "$u"; fi
+done
 # After the SDKs: the plugins peer on them.
 selected rankers-ts     && publish_rankers_ts
 selected rankers-py     && publish_rankers_py

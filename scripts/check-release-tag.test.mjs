@@ -61,6 +61,25 @@ function makeRepo(version = "0.2.0", pyVersion = version) {
   // cli: the `ratel` CLI — an independent npm unit.
   write("src/cli/ts/package.json", json("@ratel-ai/cli"));
   write("src/cli/ts/CHANGELOG.md", changelog(version));
+  // serve(agent) adapters (ADR 0019 of ratel-ai/ratel): npm and PyPI units, one each.
+  for (const [dir, name] of [
+    ["ts-eve", "@ratel-ai/eve"],
+    ["ts-openai-agents", "@ratel-ai/openai-agents"],
+    ["ts-langgraph", "@ratel-ai/langgraph"],
+    ["ts-claude-agent-sdk", "@ratel-ai/claude-agent-sdk"],
+  ]) {
+    write(`src/adapters/${dir}/package.json`, json(name));
+    write(`src/adapters/${dir}/CHANGELOG.md`, changelog(version));
+  }
+  for (const [dir, name] of [
+    ["py-pydantic-ai", "ratel-ai-pydantic-ai"],
+    ["py-openai-agents", "ratel-ai-openai-agents"],
+    ["py-langgraph", "ratel-ai-langgraph"],
+    ["py-claude-agent-sdk", "ratel-ai-claude-agent-sdk"],
+  ]) {
+    write(`src/adapters/${dir}/pyproject.toml`, `[project]\nname = "${name}"\nversion = "${pyVersion}"\n`);
+    write(`src/adapters/${dir}/CHANGELOG.md`, changelog(version));
+  }
 
   return { root, write, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
@@ -78,6 +97,79 @@ test("parseTag splits prefix and version for every unit", () => {
   assert.deepEqual(parseTag("rankers-ts-v0.1.0-rc.1"), { unit: "rankers-ts", version: "0.1.0-rc.1" });
   assert.deepEqual(parseTag("rankers-py-v0.1.0"), { unit: "rankers-py", version: "0.1.0" });
   assert.deepEqual(parseTag("cli-v0.1.0-rc.1"), { unit: "cli", version: "0.1.0-rc.1" });
+  assert.deepEqual(parseTag("eve-v0.1.0-rc.0"), { unit: "eve", version: "0.1.0-rc.0" });
+  assert.deepEqual(parseTag("openai-agents-ts-v0.1.0"), { unit: "openai-agents-ts", version: "0.1.0" });
+  assert.deepEqual(parseTag("langgraph-ts-v0.1.0"), { unit: "langgraph-ts", version: "0.1.0" });
+  assert.deepEqual(parseTag("claude-agent-sdk-ts-v0.1.0"), { unit: "claude-agent-sdk-ts", version: "0.1.0" });
+  assert.deepEqual(parseTag("pydantic-ai-py-v0.1.0"), { unit: "pydantic-ai-py", version: "0.1.0" });
+  assert.deepEqual(parseTag("openai-agents-py-v0.1.0-rc.1"), { unit: "openai-agents-py", version: "0.1.0-rc.1" });
+  assert.deepEqual(parseTag("langgraph-py-v0.1.0"), { unit: "langgraph-py", version: "0.1.0" });
+  assert.deepEqual(parseTag("claude-agent-sdk-py-v0.1.0"), { unit: "claude-agent-sdk-py", version: "0.1.0" });
+});
+
+test("an adapter tag of one language never routes to the other language's unit", () => {
+  assert.equal(parseTag("langgraph-v0.1.0"), null);
+  assert.equal(parseTag("openai-agents-v0.1.0"), null);
+  assert.equal(parseTag("claude-agent-sdk-v0.1.0"), null);
+});
+
+test("each serve(agent) adapter tag gates only its own manifest and changelog", () => {
+  const units = [
+    ["eve", "src/adapters/ts-eve/package.json"],
+    ["openai-agents-ts", "src/adapters/ts-openai-agents/package.json"],
+    ["langgraph-ts", "src/adapters/ts-langgraph/package.json"],
+    ["claude-agent-sdk-ts", "src/adapters/ts-claude-agent-sdk/package.json"],
+    ["pydantic-ai-py", "src/adapters/py-pydantic-ai/pyproject.toml"],
+    ["openai-agents-py", "src/adapters/py-openai-agents/pyproject.toml"],
+    ["langgraph-py", "src/adapters/py-langgraph/pyproject.toml"],
+    ["claude-agent-sdk-py", "src/adapters/py-claude-agent-sdk/pyproject.toml"],
+  ];
+  for (const [unit, manifest] of units) {
+    const repo = makeRepo("0.1.0-rc.1", "0.1.0rc1");
+    try {
+      const ok = checkReleaseTag(`${unit}-v0.1.0-rc.1`, { root: repo.root });
+      assert.equal(ok.ok, true, `${unit}: ${ok.errors.join("; ")}`);
+      assert.equal(ok.distTag, "rc");
+      // Another unit's drift does not matter; its own does.
+      repo.write("src/cli/ts/package.json", JSON.stringify({ version: "9.9.9" }));
+      assert.equal(checkReleaseTag(`${unit}-v0.1.0-rc.1`, { root: repo.root }).ok, true, unit);
+      const body = manifest.endsWith(".json")
+        ? JSON.stringify({ version: "0.1.0-rc.2" })
+        : `[project]\nversion = "0.1.0rc2"\n`;
+      repo.write(manifest, body);
+      const drift = checkReleaseTag(`${unit}-v0.1.0-rc.1`, { root: repo.root });
+      assert.equal(drift.ok, false, unit);
+      assert.match(drift.errors.join("\n"), new RegExp(manifest.replace(/[.]/g, "\\.")));
+    } finally {
+      repo.cleanup();
+    }
+  }
+});
+
+test("the GA tags of the serve(agent) release route to latest", () => {
+  const tags = [
+    "vercel-ai-sdk-v0.6.0",
+    "mastra-v0.5.0",
+    "eve-v0.1.0",
+    "openai-agents-ts-v0.1.0",
+    "langgraph-ts-v0.1.0",
+    "claude-agent-sdk-ts-v0.1.0",
+    "pydantic-ai-py-v0.1.0",
+    "openai-agents-py-v0.1.0",
+    "langgraph-py-v0.1.0",
+    "claude-agent-sdk-py-v0.1.0",
+  ];
+  for (const tag of tags) {
+    const { version } = parseTag(tag);
+    const repo = makeRepo(version);
+    try {
+      const r = checkReleaseTag(tag, { root: repo.root });
+      assert.equal(r.ok, true, `${tag}: ${r.errors.join("; ")}`);
+      assert.equal(r.distTag, "latest", tag);
+    } finally {
+      repo.cleanup();
+    }
+  }
 });
 
 test("parseTag rejects the old lockstep tag and unknown prefixes", () => {
