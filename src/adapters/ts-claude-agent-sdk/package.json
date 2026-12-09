@@ -1,6 +1,6 @@
 {
   "name": "@ratel-ai/claude-agent-sdk",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0",
   "description": "Ratel for the Claude Agent SDK: serve(options) on the run contract, withRatel(options) for production, fake(tool, fn) for in-process MCP tools, and a PreToolUse hook that lets built-in and external tools run only in mode live.",
   "private": false,
   "type": "module",
