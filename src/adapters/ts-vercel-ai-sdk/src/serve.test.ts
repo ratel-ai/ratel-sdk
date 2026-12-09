@@ -9,7 +9,12 @@ import { generateText, type LanguageModel, stepCountIs, streamText, ToolLoopAgen
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { fake, serve, withRatel } from "./index.js";
-import { aiSdkMajor, MockLanguageModelV2, usage } from "./test-support/mock-model.js";
+import {
+  aiSdkMajor,
+  aiSdkStreamsTools,
+  MockLanguageModelV2,
+  usage,
+} from "./test-support/mock-model.js";
 
 vi.mock("@ratel-ai/sdk", () => {
   throw new Error("serve loaded the native engine");
@@ -414,5 +419,123 @@ describe("withRatel", () => {
 
   it("needs the agent's name", () => {
     expect(() => withRatel(shopTools(), {} as { agent: string })).toThrow(/name/);
+  });
+});
+
+/** A model that calls one tool once, then answers "Done."; with no tool, it answers at once. */
+function callingModel(toolName?: string, input: unknown = {}) {
+  const done = {
+    content: [{ type: "text", text: "Done." }],
+    finishReason: "stop",
+    usage,
+    warnings: [],
+  };
+  if (toolName === undefined) return new MockLanguageModelV2([done]);
+  return new MockLanguageModelV2([
+    {
+      content: [
+        { type: "tool-call", toolCallId: "call-1", toolName, input: JSON.stringify(input) },
+      ],
+      finishReason: "tool-calls",
+      usage,
+      warnings: [],
+    },
+    done,
+  ]);
+}
+
+function textStreamModel() {
+  return new MockLanguageModelV2(
+    [],
+    [
+      {
+        stream: new ReadableStream({
+          start(controller) {
+            for (const part of [
+              { type: "text-start", id: "t" },
+              { type: "text-delta", id: "t", delta: "Hi." },
+              { type: "text-end", id: "t" },
+              { type: "finish", finishReason: "stop", usage },
+            ])
+              controller.enqueue(part);
+            controller.close();
+          },
+        }),
+      },
+    ],
+  );
+}
+
+function progressTools() {
+  return {
+    progress: tool({
+      description: "Reports the progress of a refund.",
+      inputSchema: z.object({}),
+      async *execute() {
+        yield { step: 1 };
+        yield { step: 2 };
+      },
+    }),
+  };
+}
+
+describe("a tool whose execute streams (async *execute)", () => {
+  it("withRatel leaves it streaming outside a run", async () => {
+    const tools = withRatel(progressTools(), { agent: "prod-stream" });
+    const execute = tools.progress.execute as (input: unknown, options: unknown) => unknown;
+    const result = execute({}, { toolCallId: "c", messages: [] });
+    expect(typeof (result as AsyncIterable<unknown>)[Symbol.asyncIterator]).toBe("function");
+    const values: unknown[] = [];
+    for await (const value of result as AsyncIterable<unknown>) values.push(value);
+    expect(values).toEqual([{ step: 1 }, { step: 2 }]);
+  });
+
+  it.skipIf(!aiSdkStreamsTools)(
+    "in mode live, the model gets the last value and the run records it",
+    async () => {
+      const model = callingModel("progress");
+      const tools = withRatel(progressTools(), { agent: "live-stream" });
+      const handle = await served(async ({ messages }) =>
+        generateText({
+          model: model as unknown as LanguageModel,
+          tools,
+          messages,
+          stopWhen: stepCountIs(5),
+        }),
+      );
+      const { status, body } = await run(handle, { tools: { progress: { mode: "live" } } });
+      expect(status).toBe(200);
+      expect(body.toolCalls).toEqual([
+        { name: "progress", args: {}, mode: "live", result: { step: 2 } },
+      ]);
+    },
+  );
+});
+
+describe.skipIf(aiSdkMajor < 6)("withRatel sends the catalog when the agent is called", () => {
+  it("with an agent whose tools are never called", async () => {
+    const agent = withRatel(
+      new ToolLoopAgent({
+        id: "quiet-agent",
+        model: callingModel() as unknown as LanguageModel,
+        tools: shopTools(),
+      }),
+    );
+    expect(catalogAgents()).toEqual([]);
+    await agent.generate({ prompt: "Hi" });
+    expect(catalogAgents()).toEqual(["quiet-agent", "quiet-agent"]);
+  });
+
+  it("with the settings of an agent, also on stream", async () => {
+    const agent = new ToolLoopAgent(
+      withRatel({
+        id: "quiet-settings",
+        model: textStreamModel() as unknown as LanguageModel,
+        tools: shopTools(),
+      }),
+    );
+    const result = await agent.stream({ prompt: "Hi" });
+    await result.consumeStream();
+    expect(catalogAgents()).toEqual(["quiet-settings", "quiet-settings"]);
   });
 });

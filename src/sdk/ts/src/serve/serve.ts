@@ -23,6 +23,11 @@ export interface RunArgs {
   params: RunRequest["params"];
   /** The mode of each tool for this run. {@link tool} applies them. */
   tools: RunRequest["tools"];
+  /**
+   * The recorded results for the tools in mode `recorded`. {@link tool} reads them itself: an
+   * adapter whose tools run elsewhere passes them on.
+   */
+  fixtures: RunRequest["fixtures"];
   /** The id of the run. */
   runId: string;
   /** The W3C trace context of the run, when Ratel sends one. */
@@ -143,10 +148,10 @@ async function handle(
   }
 
   const request = body as RunRequest;
-  const { input, params, tools, runId, traceparent } = request;
+  const { input, params, tools, fixtures, runId, traceparent } = request;
   const args: RunArgs = traceparent
-    ? { input, params, tools, runId, traceparent }
-    : { input, params, tools, runId };
+    ? { input, params, tools, fixtures, runId, traceparent }
+    : { input, params, tools, fixtures, runId };
   const { scope, result } = runInScope(request, () => Promise.resolve().then(() => run(args)));
   try {
     const output = await result;
