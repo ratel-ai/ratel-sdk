@@ -1,6 +1,6 @@
 {
   "name": "@ratel-ai/langgraph",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0",
   "description": "LangGraph / LangChain adapter for Ratel: serve(graph, { fakes }), withRatel(tools) and fake(tool, fn) run an agent on Ratel's evals, with the tool modes of each run (simulated, recorded, live).",
   "private": false,
   "type": "module",
