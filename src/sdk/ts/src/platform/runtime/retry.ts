@@ -26,6 +26,9 @@ export async function requestWithRetry(
   let response: Response | undefined;
   for (let attempt = 0; attempt < retry.maxAttempts; attempt += 1) {
     let retryAfterMs: number | undefined;
+    // A response belongs to one attempt. If the next request fails before
+    // receiving headers, the caller must see a network failure, not stale HTTP.
+    response = undefined;
     try {
       response = await request();
       if (response.ok || isTerminalStatus(response.status)) return response;
