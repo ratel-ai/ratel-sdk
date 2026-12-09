@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ratel-ai-claude-agent-sdk"
+version = "0.1.0"
+description = "Ratel for the Claude Agent SDK: serve(options) on the run contract, with_ratel(options) for production, fake(tool, fn) for in-process MCP tools, and a PreToolUse hook that lets built-in and external tools run only in mode live."
+readme = "README.md"
+license = { file = "LICENSE.md" }
+authors = [{ name = "Agentified" }]
+requires-python = ">=3.10"
+keywords = ["claude-agent-sdk", "anthropic", "ai-agents", "evals", "sandbox", "ratel"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Developers",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["ratel-ai>=0.16.0", "claude-agent-sdk>=0.1.60"]
+
+[project.urls]
+Homepage = "https://github.com/ratel-ai/ratel-sdk"
+Repository = "https://github.com/ratel-ai/ratel-sdk"
+Issues = "https://github.com/ratel-ai/ratel-sdk/issues"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    # Direct, so uv takes the local source of the SDK's unreleased telemetry floor.
+    "ratel-ai-telemetry>=0.6.0",
+]
+
+[tool.uv.sources]
+# CI and local work build against the SDK of this repository.
+ratel-ai = { path = "../../sdk/python" }
+ratel-ai-telemetry = { path = "../../telemetry/python" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["ratel_claude_agent_sdk"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+"examples/**" = ["D"]
+
+# CI runs `uv run mypy` with no arguments in each src/adapters/py-* package: `files` says what.
+[tool.mypy]
+files = ["ratel_claude_agent_sdk", "tests", "examples"]
+python_version = "3.10"
+strict = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["ratel_ai._native"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
