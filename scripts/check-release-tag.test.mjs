@@ -146,6 +146,32 @@ test("each serve(agent) adapter tag gates only its own manifest and changelog", 
   }
 });
 
+test("the GA tags of the serve(agent) release route to latest", () => {
+  const tags = [
+    "vercel-ai-sdk-v0.6.0",
+    "mastra-v0.5.0",
+    "eve-v0.1.0",
+    "openai-agents-ts-v0.1.0",
+    "langgraph-ts-v0.1.0",
+    "claude-agent-sdk-ts-v0.1.0",
+    "pydantic-ai-py-v0.1.0",
+    "openai-agents-py-v0.1.0",
+    "langgraph-py-v0.1.0",
+    "claude-agent-sdk-py-v0.1.0",
+  ];
+  for (const tag of tags) {
+    const { version } = parseTag(tag);
+    const repo = makeRepo(version);
+    try {
+      const r = checkReleaseTag(tag, { root: repo.root });
+      assert.equal(r.ok, true, `${tag}: ${r.errors.join("; ")}`);
+      assert.equal(r.distTag, "latest", tag);
+    } finally {
+      repo.cleanup();
+    }
+  }
+});
+
 test("parseTag rejects the old lockstep tag and unknown prefixes", () => {
   assert.equal(parseTag("v0.2.0"), null);
   assert.equal(parseTag("server-v0.1.0"), null); // not (yet) a registered unit
