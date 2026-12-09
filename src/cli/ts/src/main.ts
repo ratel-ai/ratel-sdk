@@ -24,7 +24,7 @@ export const USAGE = `Usage:
                     [--tool name=mode]... [--fixtures @file] [--json]
   ratel run [-f ratel.yaml] [--version id] [--input json|@file] [--param name=value]...
             [--tool name=mode]... [--json]
-  ratel init --ci [-f ratel.yaml] [--force] [--print-prompt] [--json]
+  ratel init [folder | -f ratel.yaml] [--ci] [--force] [--print-prompt] [--json]
   ratel eval run --help
   ratel eval baseline pin <experiment-id> [--json]
 
@@ -38,9 +38,10 @@ Environment:
 --ci, in a GitHub Actions job, also sends the repository, the branch, the pull request, the base
 commit and the diff, so Ratel runs the evals the change touches.
 
-init --ci writes .github/workflows/ratel.yml for the ratel.yaml of -f (from the root of the
-repository). It does not replace a file without --force. --print-prompt prints the setup prompt
-for a coding agent in place of the workflow.
+init reads the agent in the folder (default: the folder of -f) and writes its ratel.yaml, its
+Dockerfile and its entry. --ci also writes .github/workflows/ratel.yml (run it from the root of the
+repository). It keeps each file that exists, unless --force. --print-prompt prints the setup prompt
+for a coding agent and writes nothing.
 
 Exit codes: 0 ok, 1 the agent failed, 2 usage or ratel.yaml, 3 Ratel refused, 4 Docker or Ratel unavailable.
 `;
@@ -84,7 +85,12 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
     return values.help ? EXIT.ok : EXIT.usage;
   }
   const [command, ...rest] = positionals;
-  if (rest.length > 0) return usage(io, `Unexpected argument: ${rest[0]}`);
+  if (rest.length > (command === "init" ? 1 : 0)) {
+    return usage(io, `Unexpected argument: ${rest[command === "init" ? 1 : 0]}`);
+  }
+  if (command === "init" && rest.length === 1 && argv.some(isFileFlag)) {
+    return usage(io, "Give the folder of the agent or -f, not both.");
+  }
   const commandIo = {
     env: io.env,
     docker: io.docker,
@@ -95,6 +101,7 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
   try {
     if (command === "init") {
       const result = init({
+        ...(rest[0] === undefined ? {} : { dir: rest[0] }),
         ci: values.ci === true,
         file: values.file,
         force: values.force === true,
@@ -165,4 +172,8 @@ function fail(io: MainIo, error: CliError, json: boolean): number {
 function usage(io: MainIo, problem: string): number {
   io.stderr(`ratel: ${problem}\n\n${USAGE}`);
   return EXIT.usage;
+}
+
+function isFileFlag(arg: string): boolean {
+  return arg === "-f" || arg === "--file" || arg.startsWith("--file=") || /^-f./.test(arg);
 }
