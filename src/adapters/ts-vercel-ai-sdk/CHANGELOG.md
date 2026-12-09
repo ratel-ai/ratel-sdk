@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
 ### Added
 
 - `serve(agent, { fakes })`: the entry point of the agent's image for Ratel's evals. It takes a `ToolLoopAgent` or a function, and applies each run's tool modes (`simulated`, `recorded`, `live`) and tool descriptions.

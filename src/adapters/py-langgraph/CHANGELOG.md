@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+
 ### Added
 
 - `serve(graph, fakes=...)`: the entry point of the graph's image for Ratel's evals. It invokes a messages graph and returns the last message.

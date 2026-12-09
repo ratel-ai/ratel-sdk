@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-09
+
 ### Added
 
 - **Prompts and models from the Ratel Platform (experimental).** `ratel(platform={"experimental_agent_config": True})` fetches the prompts and models that the project publishes in the Catalog (`GET /v1/agent-config`, contract `protocol/agent-config/v1`) at start, then checks for a change with `If-None-Match` every 5 minutes (`poll_interval_ms`). `r.platform.experimental_agent_config.prompts.get(name, variables=..., fallback=...)` and `.models.get(name, fallback=...)` read the local copy synchronously and fall back to your values when the platform is unreachable or the item is not published. A failed check keeps the last good copy; a `404` (feature off for the project) serves the fallbacks. Same behavior as the TypeScript SDK. `RatelPlatformClient.agent_config.get(if_none_match=...)`, `experimental_create_agent_config` and `AgentConfigNotFoundError` are new, and `MockPlatform` serves the endpoint (`seed_prompt`, `seed_model`, `agent_config_enabled`).
