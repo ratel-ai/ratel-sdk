@@ -1,6 +1,6 @@
 {
   "name": "@ratel-ai/openai-agents",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "OpenAI Agents SDK adapter for Ratel: serve(agent, { fakes }), withRatel(agent) and fake(tool, fn) run an agent on Ratel's evals, with the tool modes of each run (simulated, recorded, live).",
   "private": false,
   "type": "module",
