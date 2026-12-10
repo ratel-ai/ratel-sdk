@@ -1,6 +1,6 @@
 {
   "name": "@ratel-ai/eve",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "eve adapter for Ratel sandboxes: one auth line and the ratel-eve entry make an eve agent answer the Ratel run contract, with simulated and recorded tool modes through eve tool stubs.",
   "private": false,
   "type": "module",

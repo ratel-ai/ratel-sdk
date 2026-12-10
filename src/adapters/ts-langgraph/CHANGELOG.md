@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
+### Changed
+
+- Published by `release.yml` over OIDC, with provenance. The code is the same as 0.1.0.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added
