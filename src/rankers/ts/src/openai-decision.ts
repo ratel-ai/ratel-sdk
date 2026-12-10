@@ -12,7 +12,7 @@ import { warnOpenAIDecisionBetaOnce } from "./experimental-warning.js";
 export interface OpenAIDecisionPluginConfig {
   /** Base URL (a proxy, tests); `/v1/decisions` is appended. Default `https://api.openai.com`. */
   url?: string;
-  /** Name of the environment variable holding the OpenAI key, read at call time. Default `OPENAI_API_KEY`. */
+  /** Name of the environment variable holding the OpenAI key, read at call time. Default `OPENAI_API_KEY`. With another `url` the default variable may be unset: the request then carries no key. */
   apiKeyEnv?: string;
   /** Decisions model. Default `"gpt-6-luna"`, the only one the beta supports. */
   model?: string;

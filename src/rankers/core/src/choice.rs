@@ -274,6 +274,13 @@ pub trait ChoiceBackend: Sync {
     /// The environment variable holding the key, read at call time.
     fn key_env(&self) -> &str;
 
+    /// Whether an unset [`key_env`](Self::key_env) means "this server needs no
+    /// key" rather than a misconfiguration. [`ask`](Self::ask) then gets an
+    /// empty key, and [`Http::post_json`] sends no `authorization` header.
+    fn key_optional(&self) -> bool {
+        false
+    }
+
     /// Ask one `choice` question over `candidates`, which fit one question
     /// (between [`MIN_OPTIONS`] and [`MAX_OPTIONS`], at most
     /// [`MAX_QUESTION_CHARS`]), and return every candidate with its
@@ -294,15 +301,21 @@ pub trait ChoiceBackend: Sync {
 
 /// The HTTP client a backend sends with: a global timeout, and statuses mapped
 /// to [`RankerError`]s (error bodies carry the explanation; 429 carries
-/// `Retry-After`).
+/// `Retry-After`). A proxy named by the environment (`HTTPS_PROXY`, …) is used,
+/// except for this computer: a model served here must not send the query out.
 pub struct Http {
     agent: ureq::Agent,
 }
 
 impl Http {
     fn new() -> Self {
+        Self::with_proxy(ureq::Proxy::try_from_env())
+    }
+
+    fn with_proxy(proxy: Option<ureq::Proxy>) -> Self {
         Self {
             agent: ureq::Agent::config_builder()
+                .proxy(proxy)
                 .timeout_global(Some(Duration::from_secs(TIMEOUT_SECS)))
                 .http_status_as_error(false)
                 .build()
@@ -310,8 +323,8 @@ impl Http {
         }
     }
 
-    /// POST `body` to `url` with a bearer `key`; the success body as text, or
-    /// the failure as a typed error.
+    /// POST `body` to `url` with a bearer `key` (none when it is empty); the
+    /// success body as text, or the failure as a typed error.
     ///
     /// # Errors
     /// A [`RankerError`] for a transport failure, a non-2xx status or an
@@ -322,13 +335,17 @@ impl Http {
         key: &str,
         body: &serde_json::Value,
     ) -> Result<String, RankerError> {
-        let mut resp = self
+        let mut request = self
             .agent
             .post(url)
-            .header("content-type", "application/json")
-            .header("authorization", &format!("Bearer {key}"))
-            .send_json(body)
-            .map_err(classify_transport)?;
+            .header("content-type", "application/json");
+        if !key.is_empty() {
+            request = request.header("authorization", &format!("Bearer {key}"));
+        }
+        if is_loopback(url) {
+            request = request.config().proxy(None).build();
+        }
+        let mut resp = request.send_json(body).map_err(classify_transport)?;
         let status = resp.status().as_u16();
         let retry_after = retry_after_secs(resp.headers());
         let text = resp
@@ -407,6 +424,7 @@ impl<B: ChoiceBackend> ChoiceRanker<B> {
             self.key_override.as_deref(),
             self.backend.key_env(),
             self.backend.key_owner(),
+            self.backend.key_optional(),
         )?;
         rank(self, &key, query, candidates, top_k, kind)
     }
@@ -436,14 +454,24 @@ impl<B: ChoiceBackend> AskChoice for ChoiceRanker<B> {
 }
 
 /// The key, from `key_override` (tests) or the environment variable `var` at
-/// call time; an unset variable is a clear `Config` error, not a downstream 401.
-fn api_key(key_override: Option<&str>, var: &str, whose: &str) -> Result<String, RankerError> {
+/// call time. An unset variable is a clear `Config` error, not a downstream
+/// 401, unless the key is `optional`: then it is the empty key.
+fn api_key(
+    key_override: Option<&str>,
+    var: &str,
+    whose: &str,
+    optional: bool,
+) -> Result<String, RankerError> {
     if let Some(key) = key_override {
         return Ok(key.to_string());
     }
-    std::env::var(var).map_err(|_| RankerError::Config {
-        message: format!("{var} is not set; put the {whose} key in it"),
-    })
+    match std::env::var(var) {
+        Ok(key) => Ok(key),
+        Err(std::env::VarError::NotPresent) if optional => Ok(String::new()),
+        Err(_) => Err(RankerError::Config {
+            message: format!("{var} is not set; put the {whose} key in it"),
+        }),
+    }
 }
 
 /// Rank `candidates` for `query` through `asker`: `(id, probability)` best
@@ -593,6 +621,19 @@ fn advance<'a>(ranked_groups: &[Vec<&'a Candidate>]) -> Vec<&'a Candidate> {
         }
     }
     winners
+}
+
+/// Whether `url` names this computer: `localhost` or a loopback address.
+fn is_loopback(url: &str) -> bool {
+    let Ok(uri) = url.parse::<ureq::http::Uri>() else {
+        return false;
+    };
+    let host = uri.host().unwrap_or_default();
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// A transport failure: no HTTP status to read.
@@ -924,5 +965,92 @@ mod tests {
             .collect();
         let ids: Vec<&str> = many.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(order, ids, "rebalancing keeps the field's order");
+    }
+
+    /// Needs no key, and records the one it is given.
+    struct Keyless(std::sync::Mutex<Vec<String>>);
+
+    impl ChoiceBackend for Keyless {
+        fn service(&self) -> &'static str {
+            "keyless"
+        }
+        fn key_owner(&self) -> &'static str {
+            "Keyless"
+        }
+        fn key_env(&self) -> &str {
+            "RATEL_RANKERS_KEYLESS_UNSET_KEY"
+        }
+        fn key_optional(&self) -> bool {
+            true
+        }
+        fn ask(
+            &self,
+            _http: &Http,
+            key: &str,
+            _query: &str,
+            candidates: &[&Candidate],
+            _kind: CandidateKind,
+        ) -> Result<Vec<(String, f32)>, RankerError> {
+            self.0.lock().unwrap().push(key.into());
+            Ok(candidates.iter().map(|c| (c.id.clone(), 0.5)).collect())
+        }
+    }
+
+    #[test]
+    fn an_optional_key_may_be_unset_and_a_needed_one_may_not() {
+        let keyless = ChoiceRanker::new(Keyless(std::sync::Mutex::new(Vec::new())));
+        keyless
+            .rank("q", &field(2), 2, CandidateKind::Tool)
+            .unwrap();
+        assert_eq!(*keyless.backend().0.lock().unwrap(), vec![String::new()]);
+        assert!(matches!(
+            table(&[]).rank("q", &field(2), 2, CandidateKind::Tool),
+            Err(RankerError::Config { .. })
+        ));
+    }
+
+    #[test]
+    fn a_loopback_request_never_goes_through_a_proxy() {
+        use std::io::{Read, Write};
+        let listen = || std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (server, proxy) = (listen(), listen());
+        let url = format!("http://{}/v1/systemone", server.local_addr().unwrap());
+        let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
+        proxy.set_nonblocking(true).unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let _ = stream.read(&mut [0_u8; 4096]).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                .unwrap();
+        });
+        let http = Http::with_proxy(Some(ureq::Proxy::new(&proxy_url).unwrap()));
+        assert_eq!(
+            http.post_json(&url, "", &serde_json::json!({})),
+            Ok("{}".into())
+        );
+        assert!(proxy.accept().is_err(), "the proxy saw a loopback request");
+    }
+
+    #[test]
+    fn loopback_urls_are_told_from_others() {
+        for url in [
+            "http://127.0.0.1:8080/v1/systemone",
+            "http://127.9.9.9/",
+            "http://localhost:8080",
+            "http://LOCALHOST/",
+            "http://[::1]:8080/",
+        ] {
+            assert!(is_loopback(url), "{url}");
+        }
+        for url in [
+            "https://api.typesafe.ai/v1/systemone",
+            "http://localhost.example.com/",
+            "http://127.0.0.1.example.com/",
+            "http://192.168.1.4:8080/",
+            "not a url",
+        ] {
+            assert!(!is_loopback(url), "{url}");
+        }
     }
 }

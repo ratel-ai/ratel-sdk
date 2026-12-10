@@ -28,10 +28,13 @@ def ratel_jev_plugin(
     change without a major version bump.
 
     Args:
-        url: Jev base URL (a proxy, tests); ``/v1/systemone`` is appended.
-            Default ``https://api.typesafe.ai``.
+        url: base URL of a server with Jev's API; ``/v1/systemone`` is appended.
+            Default ``https://api.typesafe.ai``. llama.cpp's ``llama-server`` has
+            this API for open-weight decision models (``http://127.0.0.1:8080``).
+            A request to this computer never goes through a proxy.
         api_key_env: environment variable holding the Jev key, read at call
-            time. Default ``TYPESAFE_API_KEY``.
+            time. Default ``TYPESAFE_API_KEY``. With another ``url`` the default
+            variable may be unset: the request then carries no key.
         model: Jev model. Default ``"jev-latest"``.
 
     Example::

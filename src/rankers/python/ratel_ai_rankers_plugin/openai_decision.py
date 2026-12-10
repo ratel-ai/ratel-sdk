@@ -67,7 +67,8 @@ def ratel_openai_decision_plugin(
         url: base URL (a proxy, tests); ``/v1/decisions`` is appended.
             Default ``https://api.openai.com``.
         api_key_env: environment variable holding the OpenAI key, read at call
-            time. Default ``OPENAI_API_KEY``.
+            time. Default ``OPENAI_API_KEY``. With another ``url`` the default
+            variable may be unset: the request then carries no key.
         model: Decisions model. Default ``"gpt-6-luna"``, the only one the beta
             supports.
 

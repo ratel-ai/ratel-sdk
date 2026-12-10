@@ -1,0 +1,20 @@
+{
+  "name": "@ratel-ai/example-local-decision-model",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:deps": "pnpm -F @ratel-ai/telemetry build && pnpm -F @ratel-ai/sdk build && pnpm -F @ratel-ai/rankers-plugin build",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@ratel-ai/rankers-plugin": "workspace:*",
+    "@ratel-ai/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.6.0"
+  }
+}

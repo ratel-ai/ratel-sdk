@@ -32,7 +32,8 @@ pub const DEFAULT_OPENAI_DECISION_MODEL: &str = "gpt-6-luna";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenAIDecisionConfig {
     url: String,
-    api_key_env: String,
+    /// `None` until named: the default variable.
+    api_key_env: Option<String>,
     model: String,
 }
 
@@ -40,7 +41,7 @@ impl Default for OpenAIDecisionConfig {
     fn default() -> Self {
         Self {
             url: DEFAULT_OPENAI_DECISION_URL.into(),
-            api_key_env: DEFAULT_OPENAI_DECISION_API_KEY_ENV.into(),
+            api_key_env: None,
             model: DEFAULT_OPENAI_DECISION_MODEL.into(),
         }
     }
@@ -59,7 +60,7 @@ impl OpenAIDecisionConfig {
     /// so it may be set after construction.
     #[must_use]
     pub fn with_api_key_env(mut self, name: impl Into<String>) -> Self {
-        self.api_key_env = name.into();
+        self.api_key_env = Some(name.into());
         self
     }
 
@@ -79,7 +80,9 @@ impl OpenAIDecisionConfig {
     /// The name of the environment variable holding the key.
     #[must_use]
     pub fn api_key_env(&self) -> &str {
-        &self.api_key_env
+        self.api_key_env
+            .as_deref()
+            .unwrap_or(DEFAULT_OPENAI_DECISION_API_KEY_ENV)
     }
 
     /// The Decisions model.
@@ -124,7 +127,13 @@ impl ChoiceBackend for OpenAIDecisionConfig {
     }
 
     fn key_env(&self) -> &str {
-        &self.api_key_env
+        self.api_key_env()
+    }
+
+    /// Another URL may be a local model server, which needs no key. A variable
+    /// the caller named is one they mean to set.
+    fn key_optional(&self) -> bool {
+        self.api_key_env.is_none() && self.url != DEFAULT_OPENAI_DECISION_URL
     }
 
     fn ask(
@@ -507,6 +516,14 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, RankerError::Config { .. }));
         assert!(err.to_string().contains("OpenAI key"), "{err}");
+    }
+
+    #[test]
+    fn only_a_custom_url_with_no_named_key_makes_the_key_optional() {
+        let local = OpenAIDecisionConfig::default().with_url("http://127.0.0.1:8080");
+        assert!(local.key_optional());
+        assert!(!local.with_api_key_env("SOME_KEY").key_optional());
+        assert!(!OpenAIDecisionConfig::default().key_optional());
     }
 
     #[test]

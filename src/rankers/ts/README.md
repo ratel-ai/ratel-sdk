@@ -33,6 +33,12 @@ ratel({ method: "bm25", rerankerFn: decision.rerank, rerankerDepth: 20 });
 
 - **`ratelJevPlugin({ url?, apiKeyEnv?, model? })`:** Jev (TypeSafe AI).
   - Defaults: `https://api.typesafe.ai`, `TYPESAFE_API_KEY`, `jev-latest`.
+  - **Local model:** llama.cpp's `llama-server` has the same API for open-weight decision models. Pass its `url` and no `apiKeyEnv`: no key is needed, and a request to this computer never goes through a proxy. [`examples/local-decision-model-ts`](../../../examples/local-decision-model-ts/README.md) compares eight models.
+
+    ```ts
+    const local = ratelJevPlugin({ url: "http://127.0.0.1:8080" });
+    ratel({ method: "hybrid", rerankerFn: local.rerank, rerankerDepth: 20 });
+    ```
 - **`ratelOpenAIDecisionPlugin({ url?, apiKeyEnv?, model? })`:** OpenAI's Decisions API (public beta), for tools and skills, text only.
   - Defaults: `https://api.openai.com`, `OPENAI_API_KEY`, `gpt-6-luna`.
   - The first plugin made prints a one-time beta warning; set `RATEL_EXPERIMENTAL_SILENCE=1` to silence it.
@@ -41,7 +47,7 @@ ratel({ method: "bm25", rerankerFn: decision.rerank, rerankerDepth: 20 });
 - **`RetrieverError.code`:**
   - not transient: `"Config"`, `"Unauthorized"`, `"InvalidRequest"`
   - transient: `"RateLimited"` (with `retryAfterSecs`), `"Overloaded"`, `"Timeout"`, `"Unreachable"`, `"Http"`, `"Malformed"`, `"Refused"` (OpenAI's model declined)
-- **Privacy:** **the Jev plugin sends the query and each candidate's searchable text to TypeSafe AI. The OpenAI Decisions plugin sends them to OpenAI.**
+- **Privacy:** **the Jev plugin sends the query and each candidate's searchable text to TypeSafe AI, or to the `url` you give. The OpenAI Decisions plugin sends them to OpenAI.**
 
 ## Writing your own plugin
 

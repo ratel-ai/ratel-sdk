@@ -25,6 +25,7 @@ ToolCatalog(method="bm25", reranker_fn=decision.rerank, reranker_depth=20)
 ```
 
 - `ratel_jev_plugin(url=None, api_key_env=None, model=None)`: Jev (TypeSafe AI). Defaults: `https://api.typesafe.ai`, `TYPESAFE_API_KEY`, `jev-latest`.
+  - **Local model:** llama.cpp's `llama-server` has the same API for open-weight decision models: `ratel_jev_plugin(url="http://127.0.0.1:8080")`. Without `api_key_env` no key is needed, and a request to this computer never goes through a proxy.
 - `ratel_openai_decision_plugin(url=None, api_key_env=None, model=None)`: OpenAI's Decisions API (public beta). Defaults: `https://api.openai.com`, `OPENAI_API_KEY`, `gpt-6-luna`. The first plugin made emits a one-time `ExperimentalWarning`; set `RATEL_EXPERIMENTAL_SILENCE=1` to silence it. A model refusal is `code="Refused"`, which is transient.
 
 Both plugins send the query and each candidate's searchable text to the vendor. Above 150 candidates they rank groups in parallel and put the group winners into one final question. Picks below probability 0.01 are dropped, except the best one.

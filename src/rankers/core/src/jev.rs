@@ -32,7 +32,8 @@ pub type JevError = RankerError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JevConfig {
     url: String,
-    api_key_env: String,
+    /// `None` until named: the default variable.
+    api_key_env: Option<String>,
     model: String,
 }
 
@@ -40,15 +41,17 @@ impl Default for JevConfig {
     fn default() -> Self {
         Self {
             url: DEFAULT_JEV_URL.into(),
-            api_key_env: DEFAULT_JEV_API_KEY_ENV.into(),
+            api_key_env: None,
             model: DEFAULT_JEV_MODEL.into(),
         }
     }
 }
 
 impl JevConfig {
-    /// Use another base URL (a proxy, tests); `/v1/systemone` is appended and a
-    /// trailing slash is ignored.
+    /// Use another base URL (a local model server, a proxy, tests);
+    /// `/v1/systemone` is appended and a trailing slash is ignored. With another
+    /// URL the key is optional, unless [`with_api_key_env`](Self::with_api_key_env)
+    /// names its variable.
     #[must_use]
     pub fn with_url(mut self, url: impl Into<String>) -> Self {
         self.url = url.into().trim_end_matches('/').to_string();
@@ -59,7 +62,7 @@ impl JevConfig {
     /// so it may be set after construction.
     #[must_use]
     pub fn with_api_key_env(mut self, name: impl Into<String>) -> Self {
-        self.api_key_env = name.into();
+        self.api_key_env = Some(name.into());
         self
     }
 
@@ -79,7 +82,9 @@ impl JevConfig {
     /// The name of the environment variable holding the key.
     #[must_use]
     pub fn api_key_env(&self) -> &str {
-        &self.api_key_env
+        self.api_key_env
+            .as_deref()
+            .unwrap_or(DEFAULT_JEV_API_KEY_ENV)
     }
 
     /// The Jev model.
@@ -112,7 +117,13 @@ impl ChoiceBackend for JevConfig {
     }
 
     fn key_env(&self) -> &str {
-        &self.api_key_env
+        self.api_key_env()
+    }
+
+    /// Another URL may be a local model server, which needs no key. A variable
+    /// the caller named is one they mean to set.
+    fn key_optional(&self) -> bool {
+        self.api_key_env.is_none() && self.url != DEFAULT_JEV_URL
     }
 
     fn ask(
@@ -583,6 +594,33 @@ mod tests {
             c.rank("q", &cands(&["a"]), 1, CandidateKind::Tool),
             Err(JevError::Config { .. })
         ));
+    }
+
+    #[test]
+    fn an_empty_key_sends_no_authorization_header() {
+        let (url, seen) = mock(by_text_or(HashMap::new(), 0.5), 1);
+        JevRanker::new(JevConfig::default().with_url(&url))
+            .with_key("")
+            .rank("q", &cands(&["a", "b"]), 2, CandidateKind::Tool)
+            .unwrap();
+        assert_eq!(seen.lock().unwrap()[0].authorization, None);
+    }
+
+    #[test]
+    fn only_a_custom_url_with_no_named_key_makes_the_key_optional() {
+        let local = JevConfig::default().with_url("http://127.0.0.1:8080");
+        assert!(local.key_optional());
+        assert!(
+            !local.with_api_key_env(KEY).key_optional(),
+            "a named key is needed"
+        );
+        assert!(!JevConfig::default().key_optional());
+        assert!(
+            !JevConfig::default()
+                .with_url(format!("{DEFAULT_JEV_URL}/"))
+                .key_optional(),
+            "Jev's own URL needs a key, however it is spelled"
+        );
     }
 
     #[test]
