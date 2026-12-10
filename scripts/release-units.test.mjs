@@ -104,6 +104,25 @@ test("release.yml publishes every adapter unit through its registry's job, on it
   assert.match(releaseYml, /pypa\/gh-action-pypi-publish@release\/v1/);
 });
 
+// Regression: a serve(agent) adapter's first version is published by hand
+// (publish-rc.sh), then tagged. `npm publish --dry-run` fails on a version that is
+// already on npm, so the job must check the registry before the preflight and skip
+// both the preflight and the publish; else the tag's run fails and makes no Release.
+test("publish-ts-adapter skips the preflight and the publish of a version already on npm", () => {
+  const at = releaseYml.indexOf("\n  publish-ts-adapter:\n");
+  const body = releaseYml.slice(at, releaseYml.indexOf("\n\n  ", at + 10));
+  const check = body.indexOf("id: published");
+  const preflight = body.indexOf("- name: Preflight");
+  const publish = body.indexOf("- name: Publish\n");
+  assert.ok(check >= 0, "publish-ts-adapter checks whether the version is on npm");
+  assert.ok(check < preflight, "the check runs before the preflight");
+  for (const step of [preflight, publish]) {
+    const next = body.indexOf("\n      - ", step + 1);
+    const block = body.slice(step, next < 0 ? undefined : next);
+    assert.match(block, /if: steps\.published\.outputs\.skip != 'true'/, "the step is skipped for a published version");
+  }
+});
+
 test("release-units.mjs --dir prints the package folder of a unit", () => {
   const out = execFileSync("node", [join(scriptsDir, "release-units.mjs"), "--dir", "langgraph-py"], {
     encoding: "utf8",

@@ -409,11 +409,15 @@ Checklist, per package (a person does each step; an agent never tags or publishe
      without provenance, as every bootstrap does. Always pass `--tag latest`: the script's default
      is `rc`;
   2. on npmjs.com, package settings → Trusted Publisher → GitHub Actions: organization
-     `ratel-ai`, repository `ratel-sdk`, workflow `release.yml`, environment `release`;
+     `ratel-ai`, repository `ratel-sdk`, workflow `release.yml`, environment `release`, and
+     under *Allowed actions* tick **Allow npm publish** (without it the publish fails with
+     `403 OIDC permission denied for this action`);
   3. tag `<unit>-v0.1.0` on that commit and push it: `tag-version-check` passes,
-     `publish-ts-adapter` finds 0.1.0 on npm and skips the publish, and the GitHub Release is
-     created. The next version (a patch or a minor) is the first that `publish-ts-adapter`
-     publishes, with provenance, which proves the trust.
+     `publish-ts-adapter` finds 0.1.0 on npm and skips the preflight and the publish, and the
+     GitHub Release is created. The next version (a patch or a minor) is the first that
+     `publish-ts-adapter` publishes, with provenance, which proves the trust. npm expires a
+     Trusted Publisher that no publish has used within about 48 hours: release that version
+     in time, or delete the expired entry and create it again before the next tag.
 - [ ] **PyPI, once per project** (no bootstrap upload is needed):
   1. on pypi.org, Account → Publishing → *Add a new pending publisher* → GitHub: PyPI project
      name (the package above), owner `ratel-ai`, repository `ratel-sdk`, workflow `release.yml`,
