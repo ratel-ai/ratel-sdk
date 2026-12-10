@@ -219,3 +219,95 @@ export class FakePlatform {
     send(404, { error: "not_found", message: `no ${route}` });
   }
 }
+
+/** The key that the fake connect server issues. A test fails when it shows up in any output. */
+export const CONNECT_KEY = "rtl_CONNECTSECRET_7f3a9c2e1b";
+
+/** A fake Ratel for `ratel connect`: the connect API (contract v1) and the OTLP traces route. */
+export class FakeConnect {
+  calls: PlatformCall[] = [];
+  /** The answer of `POST /api/v1/connect/claim`. Default: 200 with a grant. */
+  claim: { status: number; body?: unknown } | null = null;
+  /** The answers of `POST /api/v1/connect/device/token`, in order. The last repeats. */
+  token: { status: number; body?: unknown; headers?: Record<string, string> }[] = [];
+  /** The answer of `POST /api/v1/connect/device`. Default: 200 with a device code. */
+  device: { status: number; body?: unknown } | null = null;
+  /** The status of the traces route. */
+  traceStatus = 200;
+  /** Runs before the grant is sent: a test can change the folder then. */
+  beforeGrant?: () => void;
+  url = "";
+  private server = createServer((req, res) => this.handle(req, res));
+  private tokens = 0;
+
+  async start(): Promise<this> {
+    await new Promise<void>((resolve) => this.server.listen(0, "127.0.0.1", resolve));
+    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    return this;
+  }
+
+  close(): Promise<void> {
+    this.server.closeAllConnections();
+    return new Promise((resolve) => this.server.close(() => resolve()));
+  }
+
+  /** The 200 body of a claim and of an approved device. */
+  grant() {
+    return {
+      apiKey: CONNECT_KEY,
+      baseUrl: `${this.url}/api/v1`,
+      tracesUrl: `${this.url}/v1/traces`,
+      project: { id: "p_42", name: "Support agent" },
+      traceUrlTemplate: `${this.url}/project/p_42/traces/{traceId}`,
+    };
+  }
+
+  calledAt(path: string): PlatformCall[] {
+    return this.calls.filter((call) => call.path === path);
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const path = (req.url ?? "").split("?")[0];
+    this.calls.push({
+      method: req.method ?? "",
+      path,
+      headers: req.headers,
+      body: Buffer.concat(chunks),
+    });
+    const send = (status: number, body?: unknown, headers: Record<string, string> = {}) => {
+      res.writeHead(status, { "content-type": "application/json", ...headers });
+      res.end(body === undefined ? "" : JSON.stringify(body));
+    };
+    const route = `${req.method} ${path}`;
+    if (route === "POST /api/v1/connect/claim") {
+      if (this.claim) return send(this.claim.status, this.claim.body);
+      this.beforeGrant?.();
+      return send(200, this.grant());
+    }
+    if (route === "POST /api/v1/connect/device") {
+      if (this.device) return send(this.device.status, this.device.body);
+      return send(200, {
+        deviceCode: "dc_secret_device_code",
+        userCode: "WDJB-MJHT",
+        verificationUrl: `${this.url}/connect`,
+        verificationUrlComplete: `${this.url}/connect?code=WDJB-MJHT`,
+        interval: 5,
+        expiresIn: 900,
+      });
+    }
+    if (route === "POST /api/v1/connect/device/token") {
+      const answer = this.token[Math.min(this.tokens++, this.token.length - 1)] ?? {
+        status: 200,
+      };
+      if (answer.status === 200 && answer.body === undefined) {
+        this.beforeGrant?.();
+        return send(200, this.grant());
+      }
+      return send(answer.status, answer.body, answer.headers);
+    }
+    if (route === "POST /v1/traces") return send(this.traceStatus, {});
+    send(404, { error: "not_found", message: `no ${route}` });
+  }
+}
