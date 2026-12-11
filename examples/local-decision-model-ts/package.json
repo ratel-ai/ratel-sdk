@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build:deps": "pnpm -F @ratel-ai/telemetry build && pnpm -F @ratel-ai/sdk build && pnpm -F @ratel-ai/rankers-plugin build",
-    "start": "tsx src/index.ts",
+    "start": "node --import tsx src/index.ts",
+    "test": "tsx --test test/server.test.ts",
     "typecheck": "tsc"
   },
   "dependencies": {

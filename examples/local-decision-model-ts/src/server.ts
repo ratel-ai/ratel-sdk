@@ -2,9 +2,15 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
+import { constants } from "node:os";
 
+/** A decision model reads the whole question in one batch, so the batch is as
+ * large as the context. One slot: the benchmark asks one question at a time. */
+const MODEL_FLAGS = ["-c", "16384", "-b", "16384", "-ub", "16384", "-np", "1"];
 const START_TIMEOUT_MS = 120_000;
 const SAMPLE_MS = 250;
+/** Ctrl+C, `kill` and a closed terminal. */
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export interface LocalServer {
   url: string;
@@ -13,16 +19,20 @@ export interface LocalServer {
   close(): Promise<void>;
 }
 
+/** Start the server. It stops with `close`, and also when this process exits or
+ * gets one of {@link STOP_SIGNALS}. */
 export async function startServer(binary: string, model: string): Promise<LocalServer> {
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  // A decision model reads the whole question in one batch, so the batch is as
-  // large as the context. One slot: the benchmark asks one question at a time.
   const args = ["-m", model, "--host", "127.0.0.1", "--port", String(port), "--offline"];
-  const size = String(CONTEXT_TOKENS);
-  const child = spawn(binary, [...args, "-c", size, "-b", size, "-ub", size, "-np", "1"], {
-    stdio: ["ignore", "ignore", "pipe"],
-  });
+  const child = spawn(binary, [...args, ...MODEL_FLAGS], { stdio: ["ignore", "ignore", "pipe"] });
+  // Node leaves a child running when a signal ends the process, so a signal
+  // becomes a normal exit, and each exit stops the child.
+  const stop = () => child.kill("SIGKILL");
+  const onSignal = (signal: (typeof STOP_SIGNALS)[number]) =>
+    process.exit(128 + constants.signals[signal]);
+  process.once("exit", stop);
+  for (const signal of STOP_SIGNALS) process.once(signal, onSignal);
   let log = "";
   child.stderr.on("data", (chunk) => {
     log = (log + chunk).slice(-4000);
@@ -47,6 +57,8 @@ export async function startServer(binary: string, model: string): Promise<LocalS
     clearInterval(sampler);
     child.kill();
     await exit;
+    process.off("exit", stop);
+    for (const signal of STOP_SIGNALS) process.off(signal, onSignal);
   };
 
   const deadline = Date.now() + START_TIMEOUT_MS;
@@ -59,8 +71,6 @@ export async function startServer(binary: string, model: string): Promise<LocalS
   }
   return { url, peakMemory: () => peak, close };
 }
-
-const CONTEXT_TOKENS = 16_384;
 
 async function healthy(url: string): Promise<boolean> {
   return fetch(`${url}/health`).then(

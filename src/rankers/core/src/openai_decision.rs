@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use crate::choice::{
     Candidate, CandidateKind, ChoiceBackend, ChoiceRanker, Http, RankerError, from_probabilities,
-    option_text,
+    is_this_computer, option_text,
 };
 
 use serde::Deserialize;
@@ -130,10 +130,10 @@ impl ChoiceBackend for OpenAIDecisionConfig {
         self.api_key_env()
     }
 
-    /// Another URL may be a local model server, which needs no key. A variable
-    /// the caller named is one they mean to set.
+    /// A model server on this computer needs no key. A variable the caller
+    /// named is one they mean to set.
     fn key_optional(&self) -> bool {
-        self.api_key_env.is_none() && self.url != DEFAULT_OPENAI_DECISION_URL
+        self.api_key_env.is_none() && is_this_computer(&self.url)
     }
 
     fn ask(
@@ -205,7 +205,7 @@ mod tests {
 
     use super::*;
     use crate::choice::MAX_OPTIONS;
-    use crate::test_support::{MockHttpRequest, read_http_request_full};
+    use crate::test_support::{MockHttpRequest, address_urls, read_http_request_full};
 
     /// An environment variable no test sets: tests inject the key instead.
     const KEY: &str = "RATEL_CORE_OPENAI_DECISION_TEST_KEY";
@@ -519,10 +519,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_custom_url_with_no_named_key_makes_the_key_optional() {
-        let local = OpenAIDecisionConfig::default().with_url("http://127.0.0.1:8080");
-        assert!(local.key_optional());
-        assert!(!local.with_api_key_env("SOME_KEY").key_optional());
+    fn only_this_computer_with_no_named_key_makes_the_key_optional() {
+        let at = |url: &str| OpenAIDecisionConfig::default().with_url(url);
+        let (this_computer, others) = address_urls(8080);
+        for url in &this_computer {
+            assert!(at(url).key_optional(), "{url}");
+            let named = at(url).with_api_key_env("SOME_KEY");
+            assert!(!named.key_optional(), "{url}: a named key is needed");
+        }
+        for url in &others {
+            assert!(!at(url).key_optional(), "{url}");
+        }
         assert!(!OpenAIDecisionConfig::default().key_optional());
     }
 

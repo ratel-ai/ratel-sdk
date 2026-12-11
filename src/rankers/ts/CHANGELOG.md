@@ -8,8 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
-- **A local server needs no key.** With another `url` and no `apiKeyEnv`, an unset `TYPESAFE_API_KEY` (or `OPENAI_API_KEY`) no longer fails with `"Config"`: the request carries no `authorization` header. A variable that you name must still be set.
-- **A request to this computer never goes through a proxy.** With `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` set, a request to `localhost` or a loopback address went to the proxy, with the query in it.
+- **A server on this computer needs no key.** With a `url` of this computer and no `apiKeyEnv`, an unset `TYPESAFE_API_KEY` (or `OPENAI_API_KEY`) no longer fails with `"Config"`: the request carries no `authorization` header. Every other address still needs a key, and a variable that you name must still be set.
+- **A blank key counts as unset.** A key variable that is set to an empty text now fails with `"Config"` before a request is sent.
+- **A request to this computer never goes through a proxy.** With `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` set, such a request went to the proxy, with the query in it. This computer is `localhost`, a name that ends in `.localhost`, a loopback address (`127.0.0.0/8`, `::1`) and the unspecified address (`0.0.0.0`, `::`), also as IPv4-mapped IPv6 (`::ffff:127.0.0.1`).
 
 ## [0.1.0-rc.2] - 2026-11-22
 

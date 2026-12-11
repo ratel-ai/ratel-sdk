@@ -33,12 +33,21 @@ ratel({ method: "bm25", rerankerFn: decision.rerank, rerankerDepth: 20 });
 
 - **`ratelJevPlugin({ url?, apiKeyEnv?, model? })`:** Jev (TypeSafe AI).
   - Defaults: `https://api.typesafe.ai`, `TYPESAFE_API_KEY`, `jev-latest`.
-  - **Local model:** llama.cpp's `llama-server` has the same API for open-weight decision models. Pass its `url` and no `apiKeyEnv`: no key is needed, and a request to this computer never goes through a proxy. [`examples/local-decision-model-ts`](../../../examples/local-decision-model-ts/README.md) compares eight models.
+  - **Local model:** llama.cpp's `llama-server` has the same API for open-weight decision models, such as [vllm-d3-lite](https://huggingface.co/ggml-org/vllm-d3-lite-GGUF). [`examples/local-decision-model-ts`](../../../examples/local-decision-model-ts/README.md) compares eight models. Start it with all of these flags:
+
+    ```bash
+    llama-server -m vllm-d3-lite-Q8_0.gguf --host 127.0.0.1 --port 8080 \
+      -c 16384 -b 16384 -ub 16384 -np 1
+    ```
 
     ```ts
     const local = ratelJevPlugin({ url: "http://127.0.0.1:8080" });
     ratel({ method: "hybrid", rerankerFn: local.rerank, rerankerDepth: 20 });
     ```
+
+    - **Batch size:** the server must read a whole question in one batch, so `-b` and `-ub` are as large as `-c`. The default batch is too small: the server then answers with HTTP 500, and a reranker keeps the first stage's order with no error. `-np 1` gives the whole context to one question. 16,384 tokens are enough to rerank 20 candidates. For `retrieve` or a larger depth, raise `-c`, `-b` and `-ub` together.
+    - **This computer:** `localhost`, a name that ends in `.localhost`, a loopback address (`127.0.0.0/8`, `::1`) and the unspecified address (`0.0.0.0`, `::`), also as IPv4-mapped IPv6 (`::ffff:127.0.0.1`). A request to one of these never goes through a proxy.
+    - **Key:** this computer needs no key when you pass no `apiKeyEnv`. Every other address needs one, also this computer's own network address. Without it, the ranking fails with `"Config"` before a request is sent. If such a server needs no key, put any text in the variable.
 - **`ratelOpenAIDecisionPlugin({ url?, apiKeyEnv?, model? })`:** OpenAI's Decisions API (public beta), for tools and skills, text only.
   - Defaults: `https://api.openai.com`, `OPENAI_API_KEY`, `gpt-6-luna`.
   - The first plugin made prints a one-time beta warning; set `RATEL_EXPERIMENTAL_SILENCE=1` to silence it.
@@ -47,7 +56,7 @@ ratel({ method: "bm25", rerankerFn: decision.rerank, rerankerDepth: 20 });
 - **`RetrieverError.code`:**
   - not transient: `"Config"`, `"Unauthorized"`, `"InvalidRequest"`
   - transient: `"RateLimited"` (with `retryAfterSecs`), `"Overloaded"`, `"Timeout"`, `"Unreachable"`, `"Http"`, `"Malformed"`, `"Refused"` (OpenAI's model declined)
-- **Privacy:** **the Jev plugin sends the query and each candidate's searchable text to TypeSafe AI, or to the `url` you give. The OpenAI Decisions plugin sends them to OpenAI.**
+- **Privacy:** **the Jev plugin sends the query and each candidate's searchable text to TypeSafe AI, or to the `url` you give. The OpenAI Decisions plugin sends them to OpenAI, or to the `url` you give.** A request to a `url` of this computer does not leave this computer.
 
 ## Writing your own plugin
 

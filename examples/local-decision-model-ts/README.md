@@ -1,13 +1,13 @@
 # `examples/local-decision-model-ts` — a decision model on this computer
 
-This example ranks tools with an open-weight decision model that runs on this computer. llama.cpp's `llama-server` has the same `POST /v1/systemone` API as Jev, so `ratelJevPlugin({ url })` from [`@ratel-ai/rankers-plugin`](../../src/rankers/ts/README.md) works with it. No key is needed.
+This example ranks tools with an open-weight decision model that runs on this computer. llama.cpp's `llama-server` has the same `POST /v1/systemone` API as Jev, so `ratelJevPlugin({ url })` from [`@ratel-ai/rankers-plugin`](../../src/rankers/ts/README.md) works with it. A server on this computer needs no key.
 
 ```ts
 const local = ratelJevPlugin({ url: "http://127.0.0.1:8080" });
 new ToolCatalog({ method: "hybrid", embedding, rerankerFn: local.rerank, rerankerDepth: 20 });
 ```
 
-It is also a benchmark: 106 hand-written requests over the 451 tools that [Beluga](https://github.com/beluga-labs/beluga) keeps out of an agent's context. The data comes from Beluga (MIT license) and has no private content.
+It is also a benchmark: 106 hand-written requests over the 451 tools that [Beluga](https://github.com/beluga-labs/beluga) keeps out of an agent's context. The data in `data/` comes from Beluga and has no private content. It is under Beluga's MIT license: see [`data/LICENSE`](data/LICENSE).
 
 ## Run
 
@@ -25,11 +25,24 @@ pnpm -F @ratel-ai/example-local-decision-model start \
   --embedding "$PWD/models/bge-small-en-v1.5" --model "$PWD/models/vllm-d3-lite-Q8_0.gguf"
 ```
 
-The command starts `llama-server` on a free loopback port in offline mode, ranks every request, prints the table and stops the server.
+The command starts `llama-server` on a free loopback port in offline mode, ranks every request, prints the table and stops the server. Ctrl+C, `kill` and a closed terminal also stop the server.
+
+To use a server that you start yourself, pass its `--url`:
+
+```bash
+llama-server -m models/vllm-d3-lite-Q8_0.gguf --host 127.0.0.1 --port 8080 \
+  -c 16384 -b 16384 -ub 16384 -np 1
+
+pnpm -F @ratel-ai/example-local-decision-model start \
+  --embedding "$PWD/models/bge-small-en-v1.5" --url http://127.0.0.1:8080
+```
+
+Give all of `-c`, `-b`, `-ub` and `-np`. The server must read a whole question in one batch, and its default batch is too small. It then answers with HTTP 500, and the search keeps the first stage's order with no error. The benchmark prints `… failed` in that row. `-np 1` gives the whole context to one question. 16,384 tokens are enough for 20 candidates: for a larger depth, raise `-c`, `-b` and `-ub` together.
 
 | Option | Meaning |
 |---|---|
 | `--model <file.gguf>` | A decision model. Repeat it to compare models. |
+| `--url <url>` | A decision model on a server that already runs. Its row has no file size and no memory. |
 | `--embedding <dir>` | The embedding model for semantic and hybrid. |
 | `--depth <n>` | How many first-stage candidates the model reads (default 20). Repeat it to compare. |
 | `--first bm25\|semantic\|hybrid` | The first stage (default `hybrid`). |

@@ -55,10 +55,10 @@ def ratel_openai_decision_plugin(
 ) -> RetrieverPlugin:
     """OpenAI's Decisions API as a ranker or reranker (ADR-0027), for tools and skills.
 
-    The query and each candidate's searchable text are sent to OpenAI; every
-    failure raises a `RetrieverError` whose ``transient`` flag decides whether a
-    reranker falls back to the first stage's order. A refusal by the model is
-    ``code="Refused"``, transient. The Decisions API is in public beta: the first
+    The query and each candidate's searchable text are sent to OpenAI, or
+    to ``url``; every failure raises a `RetrieverError` whose ``transient`` flag
+    decides whether a reranker falls back to the first stage's order. A refusal by
+    the model is ``code="Refused"``, transient. The Decisions API is in public beta: the first
     plugin made emits a one-time `ExperimentalWarning` (silence it with
     ``RATEL_EXPERIMENTAL_SILENCE=1``). **Experimental** — may change without a
     major version bump.
@@ -67,8 +67,8 @@ def ratel_openai_decision_plugin(
         url: base URL (a proxy, tests); ``/v1/decisions`` is appended.
             Default ``https://api.openai.com``.
         api_key_env: environment variable holding the OpenAI key, read at call
-            time. Default ``OPENAI_API_KEY``. With another ``url`` the default
-            variable may be unset: the request then carries no key.
+            time. Default ``OPENAI_API_KEY``. With a ``url`` of this computer the
+            default variable may be unset: the request then carries no key.
         model: Decisions model. Default ``"gpt-6-luna"``, the only one the beta
             supports.
 

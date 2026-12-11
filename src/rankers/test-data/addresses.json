@@ -1,0 +1,28 @@
+{
+  "thisComputer": [
+    "127.0.0.1",
+    "127.0.0.1.",
+    "localhost",
+    "LOCALHOST",
+    "localhost.",
+    "app.localhost",
+    "App.Localhost.",
+    "0.0.0.0",
+    "[::1]",
+    "[::]",
+    "[::ffff:127.0.0.1]",
+    "[::ffff:7f00:1]",
+    "[::ffff:0.0.0.0]"
+  ],
+  "otherComputers": [
+    "192.0.2.4",
+    "[2001:db8::4]",
+    "[::ffff:192.0.2.4]",
+    "gateway.invalid",
+    "localhost.invalid",
+    "127.0.0.1.invalid",
+    "notlocalhost",
+    "localhost..",
+    "localhost@gateway.invalid"
+  ]
+}

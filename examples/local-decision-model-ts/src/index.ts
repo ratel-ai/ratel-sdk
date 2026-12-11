@@ -37,6 +37,7 @@ const { values } = parseArgs({
     model: { type: "string", multiple: true, default: [] },
     embedding: { type: "string" },
     server: { type: "string", default: "llama-server" },
+    url: { type: "string" },
     depth: { type: "string", multiple: true, default: ["20"] },
     first: { type: "string", default: "hybrid" },
     plain: { type: "boolean", default: false },
@@ -106,28 +107,37 @@ for (const method of ["bm25", ...(embedding ? ["semantic", "hybrid"] : [])] as (
 
 for (const model of values.model) {
   const fileMb = statSync(model).size / 1e6;
-  const name = basename(model, ".gguf");
   const server = await startServer(values.server, model);
   try {
-    const add = async (label: string, search: (q: string) => Promise<{ toolId: string }[]>) => {
-      const row = await measure(label, search);
-      report({ ...row, fileMb, memoryMb: server.peakMemory() / 1e6 || undefined });
-    };
-    const plugin = ratelJevPlugin({ url: server.url });
-    const rerank = async (label: string, fn: RankFn, depth: number) => {
-      rank = (query, candidates, topK) => fn(query, candidates.slice(0, depth), topK);
-      await add(`${first} ${depth} → ${label}`, (q) => catalog.searchAsync(q, TOP_K));
-    };
-    for (const depth of depths) {
-      await rerank(name, plugin.rerank, depth);
-      if (values.plain) await rerank(`${name} (plain RankFn)`, localRankFn(server.url), depth);
-    }
+    await measureModel(basename(model, ".gguf"), server.url, () => ({
+      fileMb,
+      memoryMb: server.peakMemory() / 1e6 || undefined,
+    }));
   } finally {
     await server.close();
   }
 }
+if (values.url) await measureModel(values.url, values.url, () => ({}));
 
 if (values.json) writeFileSync(values.json, `${JSON.stringify(rows, null, 2)}\n`);
+
+/** Add the rows of the decision model that answers at `url`. */
+async function measureModel(
+  name: string,
+  url: string,
+  size: () => Pick<Row, "fileMb" | "memoryMb">,
+): Promise<void> {
+  const plugin = ratelJevPlugin({ url });
+  const add = async (label: string, fn: RankFn, depth: number) => {
+    rank = (query, candidates, topK) => fn(query, candidates.slice(0, depth), topK);
+    const row = await measure(`${first} ${depth} → ${label}`, (q) => catalog.searchAsync(q, TOP_K));
+    report({ ...row, ...size() });
+  };
+  for (const depth of depths) {
+    await add(name, plugin.rerank, depth);
+    if (values.plain) await add(`${name} (plain RankFn)`, localRankFn(url), depth);
+  }
+}
 
 /** Keep `r` and print it as a table row. */
 function report(r: Row): void {

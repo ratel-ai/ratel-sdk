@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use crate::choice::{
     Candidate, CandidateKind, ChoiceBackend, ChoiceRanker, Http, RankerError, from_probabilities,
-    option_text,
+    is_this_computer, option_text,
 };
 
 use serde::Deserialize;
@@ -49,9 +49,9 @@ impl Default for JevConfig {
 
 impl JevConfig {
     /// Use another base URL (a local model server, a proxy, tests);
-    /// `/v1/systemone` is appended and a trailing slash is ignored. With another
-    /// URL the key is optional, unless [`with_api_key_env`](Self::with_api_key_env)
-    /// names its variable.
+    /// `/v1/systemone` is appended and a trailing slash is ignored. With a
+    /// URL of this computer the key is optional, unless
+    /// [`with_api_key_env`](Self::with_api_key_env) names its variable.
     #[must_use]
     pub fn with_url(mut self, url: impl Into<String>) -> Self {
         self.url = url.into().trim_end_matches('/').to_string();
@@ -120,10 +120,10 @@ impl ChoiceBackend for JevConfig {
         self.api_key_env()
     }
 
-    /// Another URL may be a local model server, which needs no key. A variable
-    /// the caller named is one they mean to set.
+    /// A model server on this computer needs no key. A variable the caller
+    /// named is one they mean to set.
     fn key_optional(&self) -> bool {
-        self.api_key_env.is_none() && self.url != DEFAULT_JEV_URL
+        self.api_key_env.is_none() && is_this_computer(&self.url)
     }
 
     fn ask(
@@ -177,7 +177,7 @@ mod tests {
 
     use super::*;
     use crate::choice::{MAX_OPTION_CHARS, MAX_OPTIONS};
-    use crate::test_support::{MockHttpRequest, read_http_request_full};
+    use crate::test_support::{MockHttpRequest, address_urls, read_http_request_full};
 
     /// An environment variable no test sets: tests inject the key instead.
     const KEY: &str = "RATEL_CORE_JEV_TEST_KEY";
@@ -607,20 +607,18 @@ mod tests {
     }
 
     #[test]
-    fn only_a_custom_url_with_no_named_key_makes_the_key_optional() {
-        let local = JevConfig::default().with_url("http://127.0.0.1:8080");
-        assert!(local.key_optional());
-        assert!(
-            !local.with_api_key_env(KEY).key_optional(),
-            "a named key is needed"
-        );
+    fn only_this_computer_with_no_named_key_makes_the_key_optional() {
+        let at = |url: &str| JevConfig::default().with_url(url);
+        let (this_computer, others) = address_urls(8080);
+        for url in &this_computer {
+            assert!(at(url).key_optional(), "{url}");
+            let named = at(url).with_api_key_env("SOME_KEY");
+            assert!(!named.key_optional(), "{url}: a named key is needed");
+        }
+        for url in &others {
+            assert!(!at(url).key_optional(), "{url}");
+        }
         assert!(!JevConfig::default().key_optional());
-        assert!(
-            !JevConfig::default()
-                .with_url(format!("{DEFAULT_JEV_URL}/"))
-                .key_optional(),
-            "Jev's own URL needs a key, however it is spelled"
-        );
     }
 
     #[test]

@@ -22,19 +22,20 @@ def ratel_jev_plugin(
 ) -> RetrieverPlugin:
     """Jev as a ranker or reranker (ADR-0027).
 
-    The query and each candidate's searchable text are sent to Jev; every
-    failure raises a `RetrieverError` whose ``transient`` flag decides whether a
-    reranker falls back to the first stage's order. **Experimental** — may
-    change without a major version bump.
+    The query and each candidate's searchable text are sent to Jev, or to
+    ``url``; every failure raises a `RetrieverError` whose ``transient`` flag
+    decides whether a reranker falls back to the first stage's order.
+    **Experimental** — may change without a major version bump.
 
     Args:
         url: base URL of a server with Jev's API; ``/v1/systemone`` is appended.
             Default ``https://api.typesafe.ai``. llama.cpp's ``llama-server`` has
             this API for open-weight decision models (``http://127.0.0.1:8080``).
-            A request to this computer never goes through a proxy.
+            A request to this computer (``localhost``, ``*.localhost``, a loopback or
+            unspecified address) never goes through a proxy.
         api_key_env: environment variable holding the Jev key, read at call
-            time. Default ``TYPESAFE_API_KEY``. With another ``url`` the default
-            variable may be unset: the request then carries no key.
+            time. Default ``TYPESAFE_API_KEY``. With a ``url`` of this computer the
+            default variable may be unset: the request then carries no key.
         model: Jev model. Default ``"jev-latest"``.
 
     Example::
