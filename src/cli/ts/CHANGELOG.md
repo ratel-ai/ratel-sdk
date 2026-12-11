@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- `ratel connect [RC-XXXXXXXX | --code RC-XXXXXXXX] [--url ratel] [--env-file .env] [--no-browser] [--json]`: get a project key from Ratel and write `RATEL_API_KEY` and `RATEL_BASE_URL` to `.env`, keeping its other lines, and add the file to `.gitignore`. With a connect code it claims the code; without one it runs the device flow (it opens the approval page in the browser, or prints the address and the code with `--no-browser`, in CI or over SSH). It then sends a test trace and prints its link. The key is never printed, in text, `--json` or errors.
+
 ## [0.4.0] - 2026-12-04
 
 This is the first release of the `ratel` CLI from `ratel-ai/ratel-sdk`. It is a breaking release: it replaces the tool that had this package name before.

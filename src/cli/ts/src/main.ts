@@ -1,4 +1,7 @@
+import { hostname } from "node:os";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { openBrowser } from "./browser.js";
+import { connect, connectReport, DEFAULT_CONNECT_URL } from "./connect.js";
 import type { Docker } from "./docker.js";
 import { doctor, doctorReport } from "./doctor.js";
 import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
@@ -17,9 +20,15 @@ export interface MainIo {
   sleep: (ms: number) => Promise<void>;
   /** The folder of the command. Default: the folder of the process. */
   cwd?: string;
+  /** Open an address in a browser (`ratel connect`); `false` when none could open. */
+  openBrowser?: (url: string) => Promise<boolean>;
+  /** The name of this machine, sent with `ratel connect`. Default: the host name. */
+  hostname?: string;
 }
 
 export const USAGE = `Usage:
+  ratel connect [RC-XXXXXXXX | --code RC-XXXXXXXX] [--url ratel] [--env-file .env] [--no-browser]
+                [--json]
   ratel doctor [-f ratel.yaml] [--no-run] [--platform os/arch] [--json]
   ratel guide evals [--json]
   ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--timeout seconds]
@@ -37,7 +46,14 @@ ratel.yaml holds the configuration of the agent (protocol/sandbox/v1).
 
 Environment:
   RATEL_API_KEY   a project key of Ratel (push, run without --local)
-  RATEL_BASE_URL  the API root of your Ratel, with /api/v1 (required)
+  RATEL_BASE_URL  the API root of your Ratel, with /api/v1 (required, but for connect)
+
+connect gets a project key from Ratel and writes RATEL_API_KEY and RATEL_BASE_URL to .env (or
+--env-file), keeping its other lines, and adds the file to .gitignore. With a connect code from
+Ratel it claims the code; without one it opens Ratel in the browser (or, with --no-browser, in
+CI or over SSH, prints an address and a code) and waits for the approval. It then sends a test
+trace and prints its link. It never prints the key. It asks the Ratel of --url, else of
+RATEL_BASE_URL, else ${DEFAULT_CONNECT_URL}.
 
 --ci, in a GitHub Actions job, also sends the repository, the branch, the pull request, the base
 commit and the diff, so Ratel runs the evals the change touches.
@@ -71,6 +87,10 @@ const OPTIONS = {
   force: { type: "boolean" },
   "print-prompt": { type: "boolean" },
   "no-run": { type: "boolean" },
+  code: { type: "string" },
+  url: { type: "string" },
+  "env-file": { type: "string", default: ".env" },
+  "no-browser": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } satisfies ParseArgsOptionsConfig;
 
@@ -94,7 +114,7 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
     return values.help ? EXIT.ok : EXIT.usage;
   }
   const [command, ...rest] = positionals;
-  const takes = command === "init" || command === "guide" ? 1 : 0;
+  const takes = command === "init" || command === "guide" || command === "connect" ? 1 : 0;
   if (rest.length > takes) return usage(io, `Unexpected argument: ${rest[takes]}`);
   if (command === "init" && rest.length === 1 && argv.some(isFileFlag)) {
     return usage(io, "Give the folder of the agent or -f, not both.");
@@ -107,6 +127,30 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
   };
 
   try {
+    if (command === "connect") {
+      if (rest.length === 1 && values.code !== undefined)
+        throw new UsageError("Give the connect code once: as an argument or with --code.");
+      const cwd = io.cwd ?? process.cwd();
+      const code = rest[0] ?? values.code;
+      const result = await connect(
+        {
+          ...(code === undefined ? {} : { code }),
+          ...(values.url === undefined ? {} : { url: values.url }),
+          envFile: values["env-file"],
+          browser: values["no-browser"] !== true,
+        },
+        {
+          env: io.env,
+          cwd,
+          hostname: io.hostname ?? hostname(),
+          sleep: io.sleep,
+          progress: (text) => io.stderr(text),
+          openBrowser: io.openBrowser ?? ((url) => openBrowser(url, io.env)),
+        },
+      );
+      io.stdout(values.json ? `${JSON.stringify(result)}\n` : connectReport(result, cwd));
+      return EXIT.ok;
+    }
     if (command === "init") {
       const result = init({
         ...(rest[0] === undefined ? {} : { dir: rest[0] }),

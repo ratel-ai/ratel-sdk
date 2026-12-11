@@ -17,13 +17,59 @@ This CLI is `@ratel-ai/cli` from version 0.4.0. The versions 0.2.0 and lower (an
 deprecated. To keep that tool, install `@ratel-ai/cli@0.2.0`. The CLI needs Node.js 22 or later.
 
 You need Docker for `ratel push` and `ratel run --local`. You need a project key of Ratel for
-`ratel push` and `ratel run`.
+`ratel push` and `ratel run`: `ratel connect` writes one to `.env`.
 
 | Variable | Use |
 |---|---|
 | `RATEL_API_KEY` | A project key of Ratel (`ratel push`, `ratel run`) |
-| `RATEL_BASE_URL` | The API root of your Ratel, with `/api/v1` (for example `http://localhost:3000/api/v1`). Required: no default |
+| `RATEL_BASE_URL` | The API root of your Ratel, with `/api/v1` (for example `http://localhost:3000/api/v1`). Required: no default (but for `ratel connect`) |
 | `RATEL_HEALTH_TIMEOUT_MS` | How long `ratel run --local` waits for `GET /ratel/health`. Default 30000 |
+
+## `ratel connect`
+
+```
+ratel connect [RC-XXXXXXXX | --code RC-XXXXXXXX] [--url ratel] [--env-file .env] [--no-browser]
+              [--json]
+```
+
+Gets a project key from Ratel and writes it to `.env`, without printing it.
+
+```sh
+npx @ratel-ai/cli connect --code RC-7K3M9QXZ   # a connect code from Ratel
+npx @ratel-ai/cli connect                      # approve this machine in the browser
+```
+
+1. With a connect code (`RC-` and 8 characters, from Ratel: it works once, for 15 minutes), it
+   claims the code at `POST /api/v1/connect/claim`. Without one, it asks for a device code at
+   `POST /api/v1/connect/device`, opens the approval page of Ratel in the browser and polls
+   `POST /api/v1/connect/device/token` at the interval Ratel gives until you approve, deny, or the
+   request expires. With `--no-browser`, in CI (`CI`), over SSH, or on Linux without a display, it
+   prints the address of the page and the code to enter there instead.
+2. It sets `RATEL_API_KEY` and `RATEL_BASE_URL` in `.env` (or `--env-file`): it replaces the
+   lines of those two names and keeps every other line. A new file gets mode `600`. It checks that
+   the file can be written before it claims the code.
+3. It adds the file to the `.gitignore` of its folder unless git ignores it already, and says so.
+4. It sends one test trace with the new key and prints its link in Ratel.
+
+The key is in no output: not stdout, stderr, `--json`, or an error. `--json` prints
+`{"project": {"id", "name"}, "traceUrl", "envFile", "addedToGitignore"}`; `traceUrl` is `null`
+(with `traceError`) when the test trace did not go, and the command still exits 0 because the key
+is in `.env`.
+
+It asks the Ratel of `--url` (its API root, or its origin), else of `RATEL_BASE_URL`, else
+`https://app.ratel.sh/api/v1`.
+
+| Exit | Error | When |
+|---|---|---|
+| 2 | `usage`, `invalid_code` | The code is malformed, or Ratel does not take it (400) |
+| 2 | `env_not_writable` | The env file cannot be written. Nothing was claimed |
+| 1 | `env_not_written` | Writing the env file failed after the claim. The code is spent |
+| 3 | `code_expired` | The code was used or is older than 15 minutes (410) |
+| 3 | `denied`, `device_expired` | The approval was denied, or expired |
+| 3 | `refused` | Ratel will not create a key for the project now (403). The code is not spent |
+| 3 | `rate_limited` | Too many requests (429) |
+| 3 | `connect_unavailable` | This Ratel has no connect API (404) |
+| 4 | `server_error`, `network_error` | Ratel failed or did not answer |
 
 ## `ratel.yaml`
 
