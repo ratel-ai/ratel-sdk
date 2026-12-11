@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { CliError, EXIT, UsageError } from "./errors.js";
 import { oneLine } from "./output.js";
+import { nameTimeout, RequestTimeout } from "./platform.js";
 import { CLI_USER_AGENT, CLI_VERSION } from "./version.js";
 
 type Env = Record<string, string | undefined>;
@@ -273,8 +274,11 @@ async function post(url: string, body: unknown, headers: Record<string, string> 
     });
     text = await response.text();
   } catch (error) {
+    const named = nameTimeout(error, "POST", url, 30_000);
     throw new CliError(
-      `${where} got no answer: ${oneLine((error as Error).message)}`,
+      named instanceof RequestTimeout
+        ? named.message
+        : `${where} got no answer: ${oneLine((error as Error).message)}`,
       EXIT.unavailable,
       "network_error",
     );
