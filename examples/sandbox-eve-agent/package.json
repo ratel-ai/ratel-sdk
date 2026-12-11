@@ -12,12 +12,12 @@
   "dependencies": {
     "@ratel-ai/eve": "workspace:*",
     "@ratel-ai/sdk": "workspace:*",
-    "eve": "1.0.2",
-    "zod": "^4.4.3"
+    "eve": "1.10.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
-    "tsx": "^4.20.0",
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.15",
     "typescript": "^5.6.0"
   }
 }
