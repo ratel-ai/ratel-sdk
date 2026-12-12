@@ -246,11 +246,13 @@ packages such functions as a plugin. Vendor plugins are **not in the SDK**: they
 ([ADR-0028](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0028-vendor-rankers-as-plugin-packages.md)).
 `ratelJevPlugin()` (Python `ratel_jev_plugin`) wraps Jev (TypeSafe AI, the user's own
 `TYPESAFE_API_KEY`) into `{ retrieve, rerank }`; it **sends the query and candidate text
-off-process**, so do not recommend it to a user whose tool descriptions cannot leave their
-network. `ratelOpenAIDecisionPlugin()` (Python `ratel_openai_decision_plugin`) does the same for
-OpenAI's Decisions API (public beta, `gpt-6-luna`, the user's own `OPENAI_API_KEY`) and sends the
-same data to OpenAI. A built-in `reranker: { method, depth }` re-scores the first stage's top
-candidates with a different local method (`bm25`, `semantic`, `hybrid`). Neither reranker ever adds
+off-process**: to TypeSafe AI, or to the `url` it is given. For a user whose tool descriptions
+cannot leave their network, recommend it only with the `url` of a decision model that they run, such
+as llama.cpp's `llama-server` on the same computer (no key needed there; see the plugin's README for
+the server flags). `ratelOpenAIDecisionPlugin()` (Python `ratel_openai_decision_plugin`) does the
+same for OpenAI's Decisions API (public beta, `gpt-6-luna`, the user's own `OPENAI_API_KEY`) and
+sends the same data to OpenAI, or to the `url` it is given. A built-in
+`reranker: { method, depth }` re-scores the first stage's top candidates with a different local method (`bm25`, `semantic`, `hybrid`). Neither reranker ever adds
 a tool the first stage missed
 ([ADR-0027](https://github.com/ratel-ai/ratel/blob/main/docs/adr/0027-custom-retriever-and-reranker-functions.md)).
 The Ratel Platform Tool Picker ranks through the TypeScript SDK's `platform` option (see below); it

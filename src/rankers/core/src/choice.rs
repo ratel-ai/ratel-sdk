@@ -274,6 +274,13 @@ pub trait ChoiceBackend: Sync {
     /// The environment variable holding the key, read at call time.
     fn key_env(&self) -> &str;
 
+    /// Whether an unset [`key_env`](Self::key_env) means "this server needs no
+    /// key" rather than a misconfiguration. [`ask`](Self::ask) then gets an
+    /// empty key, and [`Http::post_json`] sends no `authorization` header.
+    fn key_optional(&self) -> bool {
+        false
+    }
+
     /// Ask one `choice` question over `candidates`, which fit one question
     /// (between [`MIN_OPTIONS`] and [`MAX_OPTIONS`], at most
     /// [`MAX_QUESTION_CHARS`]), and return every candidate with its
@@ -294,15 +301,21 @@ pub trait ChoiceBackend: Sync {
 
 /// The HTTP client a backend sends with: a global timeout, and statuses mapped
 /// to [`RankerError`]s (error bodies carry the explanation; 429 carries
-/// `Retry-After`).
+/// `Retry-After`). A proxy named by the environment (`HTTPS_PROXY`, …) is used,
+/// except for this computer: a model served here must not send the query out.
 pub struct Http {
     agent: ureq::Agent,
 }
 
 impl Http {
     fn new() -> Self {
+        Self::with_proxy(ureq::Proxy::try_from_env())
+    }
+
+    fn with_proxy(proxy: Option<ureq::Proxy>) -> Self {
         Self {
             agent: ureq::Agent::config_builder()
+                .proxy(proxy)
                 .timeout_global(Some(Duration::from_secs(TIMEOUT_SECS)))
                 .http_status_as_error(false)
                 .build()
@@ -310,8 +323,8 @@ impl Http {
         }
     }
 
-    /// POST `body` to `url` with a bearer `key`; the success body as text, or
-    /// the failure as a typed error.
+    /// POST `body` to `url` with a bearer `key` (none when it is empty); the
+    /// success body as text, or the failure as a typed error.
     ///
     /// # Errors
     /// A [`RankerError`] for a transport failure, a non-2xx status or an
@@ -322,13 +335,17 @@ impl Http {
         key: &str,
         body: &serde_json::Value,
     ) -> Result<String, RankerError> {
-        let mut resp = self
+        let mut request = self
             .agent
             .post(url)
-            .header("content-type", "application/json")
-            .header("authorization", &format!("Bearer {key}"))
-            .send_json(body)
-            .map_err(classify_transport)?;
+            .header("content-type", "application/json");
+        if !key.is_empty() {
+            request = request.header("authorization", &format!("Bearer {key}"));
+        }
+        if is_this_computer(url) {
+            request = request.config().proxy(None).build();
+        }
+        let mut resp = request.send_json(body).map_err(classify_transport)?;
         let status = resp.status().as_u16();
         let retry_after = retry_after_secs(resp.headers());
         let text = resp
@@ -407,6 +424,7 @@ impl<B: ChoiceBackend> ChoiceRanker<B> {
             self.key_override.as_deref(),
             self.backend.key_env(),
             self.backend.key_owner(),
+            self.backend.key_optional(),
         )?;
         rank(self, &key, query, candidates, top_k, kind)
     }
@@ -436,14 +454,35 @@ impl<B: ChoiceBackend> AskChoice for ChoiceRanker<B> {
 }
 
 /// The key, from `key_override` (tests) or the environment variable `var` at
-/// call time; an unset variable is a clear `Config` error, not a downstream 401.
-fn api_key(key_override: Option<&str>, var: &str, whose: &str) -> Result<String, RankerError> {
+/// call time. An unset or blank variable is a clear `Config` error, not a
+/// downstream 401, unless the key is `optional`: then it is the empty key.
+fn api_key(
+    key_override: Option<&str>,
+    var: &str,
+    whose: &str,
+    optional: bool,
+) -> Result<String, RankerError> {
     if let Some(key) = key_override {
         return Ok(key.to_string());
     }
-    std::env::var(var).map_err(|_| RankerError::Config {
-        message: format!("{var} is not set; put the {whose} key in it"),
-    })
+    match present_key(std::env::var(var)) {
+        Ok(Some(key)) => Ok(key),
+        Ok(None) if optional => Ok(String::new()),
+        _ => Err(RankerError::Config {
+            message: format!("{var} is not set; put the {whose} key in it"),
+        }),
+    }
+}
+
+/// The key in a variable's `value`; `None` when the variable is unset or blank.
+fn present_key(
+    value: Result<String, std::env::VarError>,
+) -> Result<Option<String>, std::env::VarError> {
+    match value {
+        Ok(key) => Ok(Some(key).filter(|key| !key.trim().is_empty())),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Rank `candidates` for `query` through `asker`: `(id, probability)` best
@@ -595,6 +634,30 @@ fn advance<'a>(ranked_groups: &[Vec<&'a Candidate>]) -> Vec<&'a Candidate> {
     winners
 }
 
+/// Whether `url` names this computer, which decides both that its key is
+/// optional ([`ChoiceBackend::key_optional`]) and that no proxy is used
+/// ([`Http`]): `localhost`, a name that ends in `.localhost` (RFC 6761), a
+/// loopback address or the unspecified address, also as IPv4-mapped IPv6, each
+/// with or without one final dot. Nothing is resolved, so any other name and
+/// this computer's own network address count as another computer.
+pub(crate) fn is_this_computer(url: &str) -> bool {
+    let Ok(uri) = url.parse::<ureq::http::Uri>() else {
+        return false;
+    };
+    let host = uri.host().unwrap_or_default().to_ascii_lowercase();
+    let host = host.strip_suffix('.').unwrap_or(&host);
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| {
+            let ip = ip.to_canonical();
+            ip.is_loopback() || ip.is_unspecified()
+        })
+}
+
 /// A transport failure: no HTTP status to read.
 fn classify_transport(e: ureq::Error) -> RankerError {
     match e {
@@ -726,6 +789,7 @@ pub fn from_probabilities(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::address_urls;
 
     /// A vendor-free backend: scores option `i` by a table keyed on text and
     /// counts its questions. No HTTP, so it shows the trait alone suffices.
@@ -924,5 +988,109 @@ mod tests {
             .collect();
         let ids: Vec<&str> = many.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(order, ids, "rebalancing keeps the field's order");
+    }
+
+    /// Needs no key, and records the one it is given.
+    struct Keyless(std::sync::Mutex<Vec<String>>);
+
+    impl ChoiceBackend for Keyless {
+        fn service(&self) -> &'static str {
+            "keyless"
+        }
+        fn key_owner(&self) -> &'static str {
+            "Keyless"
+        }
+        fn key_env(&self) -> &str {
+            "RATEL_RANKERS_KEYLESS_UNSET_KEY"
+        }
+        fn key_optional(&self) -> bool {
+            true
+        }
+        fn ask(
+            &self,
+            _http: &Http,
+            key: &str,
+            _query: &str,
+            candidates: &[&Candidate],
+            _kind: CandidateKind,
+        ) -> Result<Vec<(String, f32)>, RankerError> {
+            self.0.lock().unwrap().push(key.into());
+            Ok(candidates.iter().map(|c| (c.id.clone(), 0.5)).collect())
+        }
+    }
+
+    #[test]
+    fn an_optional_key_may_be_unset_and_a_needed_one_may_not() {
+        let keyless = ChoiceRanker::new(Keyless(std::sync::Mutex::new(Vec::new())));
+        keyless
+            .rank("q", &field(2), 2, CandidateKind::Tool)
+            .unwrap();
+        assert_eq!(*keyless.backend().0.lock().unwrap(), vec![String::new()]);
+        assert!(matches!(
+            table(&[]).rank("q", &field(2), 2, CandidateKind::Tool),
+            Err(RankerError::Config { .. })
+        ));
+    }
+
+    #[test]
+    fn an_empty_key_variable_is_an_unset_one() {
+        assert_eq!(present_key(Ok(String::new())), Ok(None));
+        assert_eq!(present_key(Ok("  ".into())), Ok(None));
+        assert_eq!(present_key(Err(std::env::VarError::NotPresent)), Ok(None));
+        assert_eq!(present_key(Ok("k".into())), Ok(Some("k".into())));
+        assert!(present_key(Err(std::env::VarError::NotUnicode("x".into()))).is_err());
+    }
+
+    /// A listener that counts its connections, answers 500 and closes.
+    fn counting_server() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = count.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = stream.read(&mut [0_u8; 4096]);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 500 no\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                );
+            }
+        });
+        (port, count)
+    }
+
+    #[test]
+    fn only_a_request_to_another_computer_goes_through_a_proxy() {
+        let count =
+            |n: &std::sync::atomic::AtomicUsize| n.load(std::sync::atomic::Ordering::SeqCst);
+        let (port, reached) = counting_server();
+        let (proxy_port, proxied) = counting_server();
+        let proxy = ureq::Proxy::new(&format!("http://127.0.0.1:{proxy_port}")).unwrap();
+        let http = Http::with_proxy(Some(proxy));
+        let (this_computer, others) = address_urls(port);
+        for url in &this_computer {
+            assert!(http.post_json(url, "", &serde_json::json!({})).is_err());
+            assert_eq!(count(&proxied), 0, "{url} went to the proxy");
+        }
+        assert!(count(&reached) > 0, "no request reached this computer");
+        for (i, url) in others.iter().enumerate() {
+            assert!(http.post_json(url, "k", &serde_json::json!({})).is_err());
+            assert_eq!(count(&proxied), i + 1, "{url} did not go to the proxy");
+        }
+    }
+
+    #[test]
+    fn addresses_of_this_computer_are_told_from_others() {
+        let (this_computer, others) = address_urls(8080);
+        for url in this_computer.iter().map(String::as_str) {
+            assert!(is_this_computer(url), "{url}");
+        }
+        // All of 127.0.0.0/8 is loopback, but macOS has no route for the rest.
+        assert!(is_this_computer("http://127.9.9.9/v1/systemone"));
+        for url in others.iter().map(String::as_str).chain(["not a url", ""]) {
+            assert!(!is_this_computer(url), "{url}");
+        }
     }
 }
