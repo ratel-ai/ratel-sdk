@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- `ratel mcp add [--client claude-code|codex|cursor|vscode] [--scope local|project|user] [--url ratel] [--json]`: add the Ratel MCP server to a coding agent's client and print how to sign in. The client signs in with OAuth and keeps the token; no key is written.
+- `ratel connect` sends the name to suggest for a new project (the `name` of `package.json`, else the folder), and prints `Continue: <link>` (`onboardingUrl` in `--json`) when Ratel gives the project's onboarding.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

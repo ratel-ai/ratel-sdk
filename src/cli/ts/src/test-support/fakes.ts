@@ -234,6 +234,10 @@ export class FakeConnect {
   device: { status: number; body?: unknown } | null = null;
   /** The status of the traces route. */
   traceStatus = 200;
+  /** The status of the MCP server's OAuth metadata: 200 where a browser signs in, 404 elsewhere. */
+  mcpMetadataStatus = 200;
+  /** The onboarding link of a grant, when set. */
+  onboardingUrl: string | null = null;
   /** Runs before the grant is sent: a test can change the folder then. */
   beforeGrant?: () => void;
   url = "";
@@ -259,6 +263,7 @@ export class FakeConnect {
       tracesUrl: `${this.url}/v1/traces`,
       project: { id: "p_42", name: "Support agent" },
       traceUrlTemplate: `${this.url}/project/p_42/traces/{traceId}`,
+      ...(this.onboardingUrl ? { onboardingUrl: this.onboardingUrl } : {}),
     };
   }
 
@@ -308,6 +313,16 @@ export class FakeConnect {
       return send(answer.status, answer.body, answer.headers);
     }
     if (route === "POST /v1/traces") return send(this.traceStatus, {});
+    if (route === "GET /.well-known/oauth-protected-resource/api/mcp") {
+      return this.mcpMetadataStatus === 200
+        ? send(200, { resource: `${this.url}/api/mcp`, authorization_servers: [this.url] })
+        : send(
+            this.mcpMetadataStatus,
+            { error: "not_found" },
+            // A self-hosted console sends an unknown path to its sign-in page.
+            this.mcpMetadataStatus === 307 ? { location: `${this.url}/login` } : {},
+          );
+    }
     send(404, { error: "not_found", message: `no ${route}` });
   }
 }

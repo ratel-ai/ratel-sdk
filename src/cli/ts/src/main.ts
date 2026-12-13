@@ -8,6 +8,7 @@ import { type CliError, EXIT, toCliError, UsageError } from "./errors.js";
 import { evalCommand } from "./eval/command.js";
 import { guide, guideExit, guideReport, liftSkill } from "./guide.js";
 import { init, initReport } from "./init.js";
+import { mcpAdd, mcpAddReport, type RunCommand, runCommand } from "./mcp-add.js";
 import { push, pushExit, pushReport } from "./push.js";
 import { failureReport, localExit, remoteExit, runLocal, runRemote, runReport } from "./run.js";
 
@@ -24,10 +25,14 @@ export interface MainIo {
   openBrowser?: (url: string) => Promise<boolean>;
   /** The name of this machine, sent with `ratel connect`. Default: the host name. */
   hostname?: string;
+  /** Run a client's own command (`ratel mcp add`). Default: the real one. */
+  run?: RunCommand;
 }
 
 export const USAGE = `Usage:
   ratel connect [RC-XXXXXXXX | --code RC-XXXXXXXX] [--url ratel] [--env-file .env] [--no-browser]
+                [--json]
+  ratel mcp add [--client claude-code|codex|cursor|vscode] [--scope local|project|user] [--url ratel]
                 [--json]
   ratel doctor [-f ratel.yaml] [--no-run] [--platform os/arch] [--json]
   ratel guide evals [--json]
@@ -52,8 +57,13 @@ connect gets a project key from Ratel and writes RATEL_API_KEY and RATEL_BASE_UR
 --env-file), keeping its other lines, and adds the file to .gitignore. With a connect code from
 Ratel it claims the code; without one it opens Ratel in the browser (or, with --no-browser, in
 CI or over SSH, prints an address and a code) and waits for the approval. It then sends a test
-trace and prints its link. It never prints the key. It asks the Ratel of --url, else of
-RATEL_BASE_URL, else ${DEFAULT_CONNECT_URL}.
+trace and prints its link, and the link to the project's onboarding when Ratel gives one. It never
+prints the key. It asks the Ratel of --url, else of RATEL_BASE_URL, else ${DEFAULT_CONNECT_URL}.
+
+mcp add adds the Ratel MCP server to a coding agent's client (the one running it, or --client)
+and says how to sign in. The client signs the person in with OAuth and keeps the token: no key is
+written. For Claude Code --scope is local (default), project (a committed .mcp.json) or user. It
+adds the Ratel of --url, else of RATEL_BASE_URL (from the environment or .env), else app.ratel.sh.
 
 --ci, in a GitHub Actions job, also sends the repository, the branch, the pull request, the base
 commit and the diff, so Ratel runs the evals the change touches.
@@ -91,6 +101,8 @@ const OPTIONS = {
   url: { type: "string" },
   "env-file": { type: "string", default: ".env" },
   "no-browser": { type: "boolean" },
+  client: { type: "string" },
+  scope: { type: "string" },
   help: { type: "boolean", short: "h" },
 } satisfies ParseArgsOptionsConfig;
 
@@ -114,7 +126,8 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
     return values.help ? EXIT.ok : EXIT.usage;
   }
   const [command, ...rest] = positionals;
-  const takes = command === "init" || command === "guide" || command === "connect" ? 1 : 0;
+  const takes =
+    command === "init" || command === "guide" || command === "connect" || command === "mcp" ? 1 : 0;
   if (rest.length > takes) return usage(io, `Unexpected argument: ${rest[takes]}`);
   if (command === "init" && rest.length === 1 && argv.some(isFileFlag)) {
     return usage(io, "Give the folder of the agent or -f, not both.");
@@ -149,6 +162,19 @@ export async function main(argv: string[], io: MainIo): Promise<number> {
         },
       );
       io.stdout(values.json ? `${JSON.stringify(result)}\n` : connectReport(result, cwd));
+      return EXIT.ok;
+    }
+    if (command === "mcp") {
+      if (rest[0] !== "add") throw new UsageError("The mcp command is ratel mcp add.");
+      const result = await mcpAdd(
+        {
+          ...(values.client === undefined ? {} : { client: values.client }),
+          ...(values.scope === undefined ? {} : { scope: values.scope }),
+          ...(values.url === undefined ? {} : { url: values.url }),
+        },
+        { env: io.env, cwd: io.cwd ?? process.cwd(), run: io.run ?? runCommand },
+      );
+      io.stdout(values.json ? `${JSON.stringify(result)}\n` : mcpAddReport(result));
       return EXIT.ok;
     }
     if (command === "init") {

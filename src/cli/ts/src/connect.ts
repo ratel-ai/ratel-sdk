@@ -49,6 +49,8 @@ export interface ConnectResult {
   envFile: string;
   /** Whether connect added the env file to `.gitignore`. */
   addedToGitignore: boolean;
+  /** The project's onboarding in Ratel, when Ratel gives it: where to continue. */
+  onboardingUrl?: string;
 }
 
 /** The 200 answer of a claim and of an approved device. */
@@ -58,6 +60,7 @@ interface Grant {
   tracesUrl: string;
   project: { id: string; name: string };
   traceUrlTemplate: string;
+  onboardingUrl?: string;
 }
 
 interface DeviceStart {
@@ -106,6 +109,7 @@ export async function connect(options: ConnectOptions, io: ConnectIo): Promise<C
       ...("error" in trace ? { traceError: trace.error } : {}),
       envFile,
       addedToGitignore,
+      ...(grant.onboardingUrl ? { onboardingUrl: grant.onboardingUrl } : {}),
     };
   } catch (error) {
     throw scrub(error, key);
@@ -125,6 +129,7 @@ export function connectReport(result: ConnectResult, cwd: string): string {
       ? `Sent a test trace: ${result.traceUrl}`
       : "The test trace did not go: run your agent to send traces.",
   );
+  if (result.onboardingUrl) lines.push(`Continue: ${result.onboardingUrl}`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -354,7 +359,11 @@ async function claim(api: string, code: string, host: string): Promise<Grant> {
 }
 
 async function deviceFlow(api: string, browser: boolean, io: ConnectIo): Promise<Grant> {
-  const started = await post(`${api}/connect/device`, { client: "ratel-cli", host: io.hostname });
+  const started = await post(`${api}/connect/device`, {
+    client: "ratel-cli",
+    host: io.hostname,
+    name: projectName(io.cwd),
+  });
   if (started.status !== 200) throw refusal(started, "device");
   const device = deviceOf(started.body);
 
@@ -386,6 +395,19 @@ async function deviceFlow(api: string, browser: boolean, io: ConnectIo): Promise
   }
 }
 
+/** The name to suggest for a new project: the `name` of package.json without its scope, else the folder. */
+function projectName(cwd: string): string {
+  try {
+    const name = (
+      JSON.parse(readFileSync(resolve(cwd, "package.json"), "utf8")) as { name?: unknown }
+    ).name;
+    if (typeof name === "string" && name.trim()) return name.trim().replace(/^@[^/]+\//, "");
+  } catch {
+    // No package.json, or not one with a name.
+  }
+  return basename(resolve(cwd));
+}
+
 function deviceOf(body: Record<string, unknown>): DeviceStart {
   const { deviceCode, userCode, verificationUrl, verificationUrlComplete, interval, expiresIn } =
     body;
@@ -409,7 +431,7 @@ function deviceOf(body: Record<string, unknown>): DeviceStart {
 }
 
 function grantOf(body: Record<string, unknown>): Grant {
-  const { apiKey, baseUrl, tracesUrl, project, traceUrlTemplate } = body;
+  const { apiKey, baseUrl, tracesUrl, project, traceUrlTemplate, onboardingUrl } = body;
   const p = project as { id?: unknown; name?: unknown } | undefined;
   if (
     typeof apiKey !== "string" ||
@@ -428,6 +450,7 @@ function grantOf(body: Record<string, unknown>): Grant {
     tracesUrl: tracesUrl as string,
     project: { id: p.id, name: p.name },
     traceUrlTemplate,
+    ...(isHttp(onboardingUrl) ? { onboardingUrl: onboardingUrl as string } : {}),
   };
 }
 

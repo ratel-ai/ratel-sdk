@@ -41,7 +41,9 @@ npx @ratel-ai/cli connect                      # approve this machine in the bro
 
 1. With a connect code (`RC-` and 8 characters, from Ratel: it works once, for 15 minutes), it
    claims the code at `POST /api/v1/connect/claim`. Without one, it asks for a device code at
-   `POST /api/v1/connect/device`, opens the approval page of Ratel in the browser and polls
+   `POST /api/v1/connect/device` (with the name to suggest for a new project: the `name` of
+   `package.json` without its scope, else the folder), opens the approval page of Ratel in the
+   browser and polls
    `POST /api/v1/connect/device/token` at the interval Ratel gives until you approve, deny, or the
    request expires. With `--no-browser`, in CI (`CI`), over SSH, or on Linux without a display, it
    prints the address of the page and the code to enter there instead.
@@ -50,9 +52,10 @@ npx @ratel-ai/cli connect                      # approve this machine in the bro
    the file can be written before it claims the code.
 3. It adds the file to the `.gitignore` of its folder unless git ignores it already, and says so.
 4. It sends one test trace with the new key and prints its link in Ratel.
+5. When Ratel gives the project's onboarding, it prints `Continue: <link>`.
 
 The key is in no output: not stdout, stderr, `--json`, or an error. `--json` prints
-`{"project": {"id", "name"}, "traceUrl", "envFile", "addedToGitignore"}`; `traceUrl` is `null`
+`{"project": {"id", "name"}, "traceUrl", "envFile", "addedToGitignore", "onboardingUrl"?}`; `traceUrl` is `null`
 (with `traceError`) when the test trace did not go, and the command still exits 0 because the key
 is in `.env`.
 
@@ -69,6 +72,39 @@ It asks the Ratel of `--url` (its API root, or its origin), else of `RATEL_BASE_
 | 3 | `refused` | Ratel will not create a key for the project now (403). The code is not spent |
 | 3 | `rate_limited` | Too many requests (429) |
 | 3 | `connect_unavailable` | This Ratel has no connect API (404) |
+| 4 | `server_error`, `network_error` | Ratel failed or did not answer |
+
+## `ratel mcp add`
+
+```text
+ratel mcp add [--client claude-code|codex|cursor|vscode] [--scope local|project|user] [--url ratel]
+              [--json]
+```
+
+Adds the Ratel MCP server (`<ratel>/api/mcp`) to a coding agent's client and prints how to sign in.
+The client signs the person in with OAuth and keeps the token: the command writes no key.
+
+| Client | What it does |
+|---|---|
+| `claude-code` | `claude mcp add --transport http --scope <scope> ratel <url>`. `--scope` is `local` (default: this folder, for you), `project` (a committed `.mcp.json`) or `user` |
+| `codex` | `codex mcp add ratel --url <url>` |
+| `cursor` | Adds `ratel` to `mcpServers` in `.cursor/mcp.json`, keeping the other servers |
+| `vscode` | Adds `ratel` to `servers` in `.vscode/mcp.json`, keeping the other servers |
+
+Without `--client` it adds the server to the client that runs it, when that one says so in the
+environment (Claude Code sets `CLAUDECODE=1`). A server already there with the same address is left
+as it is. It adds the Ratel of `--url`, else of `RATEL_BASE_URL` (from the environment, else from
+`.env`), else `https://app.ratel.sh`. It reads only `RATEL_BASE_URL` from `.env`.
+
+`--json` prints `{"client", "url", "added", "scope", "file", "signIn"}`.
+
+| Exit | Error | When |
+|---|---|---|
+| 2 | `usage` | No client given or found, a wrong `--scope`, or a config file that is not plain JSON |
+| 3 | `mcp_keys_only` | The MCP server of this Ratel takes project keys, not a sign-in (a self-hosted Ratel) |
+| 3 | `server_exists` | Claude Code has another server named `ratel` |
+| 1 | `client_failed` | The client's own command failed |
+| 4 | `client_missing` | The client's command is not installed |
 | 4 | `server_error`, `network_error` | Ratel failed or did not answer |
 
 ## `ratel.yaml`
