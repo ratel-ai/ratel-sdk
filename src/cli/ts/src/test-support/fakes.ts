@@ -234,6 +234,8 @@ export class FakeConnect {
   device: { status: number; body?: unknown } | null = null;
   /** The status of the traces route. */
   traceStatus = 200;
+  /** The onboarding link of a grant, when set. */
+  onboardingUrl: string | null = null;
   /** Runs before the grant is sent: a test can change the folder then. */
   beforeGrant?: () => void;
   url = "";
@@ -259,6 +261,7 @@ export class FakeConnect {
       tracesUrl: `${this.url}/v1/traces`,
       project: { id: "p_42", name: "Support agent" },
       traceUrlTemplate: `${this.url}/project/p_42/traces/{traceId}`,
+      ...(this.onboardingUrl ? { onboardingUrl: this.onboardingUrl } : {}),
     };
   }
 

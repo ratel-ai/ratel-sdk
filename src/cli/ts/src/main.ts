@@ -52,8 +52,8 @@ connect gets a project key from Ratel and writes RATEL_API_KEY and RATEL_BASE_UR
 --env-file), keeping its other lines, and adds the file to .gitignore. With a connect code from
 Ratel it claims the code; without one it opens Ratel in the browser (or, with --no-browser, in
 CI or over SSH, prints an address and a code) and waits for the approval. It then sends a test
-trace and prints its link. It never prints the key. It asks the Ratel of --url, else of
-RATEL_BASE_URL, else ${DEFAULT_CONNECT_URL}.
+trace and prints its link, and the link to the project's onboarding when Ratel gives one. It never
+prints the key. It asks the Ratel of --url, else of RATEL_BASE_URL, else ${DEFAULT_CONNECT_URL}.
 
 --ci, in a GitHub Actions job, also sends the repository, the branch, the pull request, the base
 commit and the diff, so Ratel runs the evals the change touches.

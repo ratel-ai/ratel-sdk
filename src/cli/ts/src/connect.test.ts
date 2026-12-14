@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { browserAvailable } from "./browser.js";
 import { main } from "./main.js";
@@ -238,6 +238,7 @@ describe("ratel connect (device flow)", () => {
     expect(JSON.parse(server.calledAt("/api/v1/connect/device")[0].body.toString())).toEqual({
       client: "ratel-cli",
       host: "dev-laptop",
+      name: basename(dir),
     });
     expect(opened).toEqual([`${server.url}/connect?code=WDJB-MJHT`]);
     expect(err).toContain("WDJB-MJHT");
@@ -300,6 +301,22 @@ describe("ratel connect (device flow)", () => {
     expect(await connect("--json")).toBe(3);
     expect(JSON.parse(out).error).toBe("device_expired");
     expect(server.calledAt("/api/v1/connect/device/token").length).toBeLessThanOrEqual(4);
+  });
+
+  it("names the project after package.json, without its scope", async () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@acme/support-agent" }));
+    expect(await connect()).toBe(0);
+    const body = JSON.parse(server.calledAt("/api/v1/connect/device")[0].body.toString());
+    expect(body.name).toBe("support-agent");
+  });
+
+  it("says where to continue when Ratel links the onboarding", async () => {
+    server.onboardingUrl = `${server.url}/onboarding/p_42`;
+    expect(await connect()).toBe(0);
+    expect(out).toContain(`Continue: ${server.url}/onboarding/p_42`);
+    out = "";
+    expect(await connect("--json")).toBe(0);
+    expect(JSON.parse(out).onboardingUrl).toBe(`${server.url}/onboarding/p_42`);
   });
 
   it("--json keeps stdout to one JSON document", async () => {

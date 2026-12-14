@@ -41,7 +41,9 @@ npx @ratel-ai/cli connect                      # approve this machine in the bro
 
 1. With a connect code (`RC-` and 8 characters, from Ratel: it works once, for 15 minutes), it
    claims the code at `POST /api/v1/connect/claim`. Without one, it asks for a device code at
-   `POST /api/v1/connect/device`, opens the approval page of Ratel in the browser and polls
+   `POST /api/v1/connect/device` (with the name to suggest for a new project: the `name` of
+   `package.json` without its scope, else the folder), opens the approval page of Ratel in the
+   browser and polls
    `POST /api/v1/connect/device/token` at the interval Ratel gives until you approve, deny, or the
    request expires. With `--no-browser`, in CI (`CI`), over SSH, or on Linux without a display, it
    prints the address of the page and the code to enter there instead.
@@ -50,9 +52,10 @@ npx @ratel-ai/cli connect                      # approve this machine in the bro
    the file can be written before it claims the code.
 3. It adds the file to the `.gitignore` of its folder unless git ignores it already, and says so.
 4. It sends one test trace with the new key and prints its link in Ratel.
+5. When Ratel gives the project's onboarding, it prints `Continue: <link>`.
 
 The key is in no output: not stdout, stderr, `--json`, or an error. `--json` prints
-`{"project": {"id", "name"}, "traceUrl", "envFile", "addedToGitignore"}`; `traceUrl` is `null`
+`{"project": {"id", "name"}, "traceUrl", "envFile", "addedToGitignore", "onboardingUrl"?}`; `traceUrl` is `null`
 (with `traceError`) when the test trace did not go, and the command still exits 0 because the key
 is in `.env`.
 
