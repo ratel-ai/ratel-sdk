@@ -1,5 +1,5 @@
 /**
- * `@ratel-ai/sdk` — TypeScript SDK for Ratel, the context engineering platform
+ * `@ratel-ai/sdk` — TypeScript SDK for Ratel, the continuous improvement platform
  * for AI agents. In-process, no infra: a native (Rust) BM25/semantic/hybrid
  * index behind {@link ToolCatalog} and {@link SkillCatalog}, MCP ingestion via
  * {@link registerMcpServer}, and the framework-neutral capability tools

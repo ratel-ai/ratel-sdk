@@ -9,6 +9,6 @@ homepage.workspace = true
 documentation = "https://docs.rs/ratel-ai-telemetry"
 authors.workspace = true
 readme = "README.md"
-description = "Ratel telemetry conventions — the ratel.* overlay on OpenTelemetry gen_ai spans. Constants and helpers for the Ratel context engineering platform."
+description = "Ratel telemetry conventions — the ratel.* overlay on OpenTelemetry gen_ai spans. Constants and helpers for Ratel, the continuous improvement platform for AI agents."
 keywords = ["telemetry", "opentelemetry", "observability", "gen-ai", "ratel"]
 categories = ["development-tools::profiling"]

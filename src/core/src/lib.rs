@@ -1,5 +1,5 @@
-//! Tool and skill retrieval for AI agents — the Rust core of the Ratel
-//! context engineering platform.
+//! Tool and skill retrieval for AI agents — the Rust core of the SDKs of
+//! Ratel, the continuous improvement platform for AI agents.
 //!
 //! Agents degrade when every tool definition is stuffed into the context
 //! window. This crate keeps the full catalog *outside* the context and
