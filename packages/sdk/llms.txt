@@ -10,7 +10,7 @@ One engine, one catalog contract, three release cycles (plus the benchmark repo)
 
 - **`ratel`** (OSS, this repo): the platform. The Rust **engine** (`ratel-ai-core`) + TS/Python **SDKs** + the `protocol/` **catalog-source contract** + OTel telemetry conventions.
 - **`ratel-local`** (OSS, sibling repo): the local distribution shell — editor plugins, local app UX, daemon supervision. Today shipped as `ratel-mcp` / `@ratel-ai/mcp-server`.
-- **The Ratel Platform** (hosted at `https://app.ratel.sh`, or self-hosted): runtime sync and self-improvement. `@ratel-ai/sdk` is its SDK: `ratel({ platform })` connects a runtime to it.
+- **The Ratel Platform** (hosted at `https://app.ratel.sh`, or self-hosted): runtime sync and continuous improvement. `@ratel-ai/sdk` is its SDK: `ratel({ platform })` connects a runtime to it.
 - **`ratel-bench`** (sibling repo): the benchmark harness.
 
 The SDKs keep the embedded in-process engine; setting `RATEL_URL` selects a remote catalog source that hydrates the same local registries (retrieval still runs in-process). The self-hosted platform is separate, and the SDKs do not need it: see the repository's [llms.txt](https://github.com/ratel-ai/ratel/blob/main/llms.txt). Telemetry is OpenTelemetry conventions; releases are per-package versions.

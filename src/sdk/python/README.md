@@ -1,6 +1,6 @@
 <div align="center">
   <h1>ratel-ai</h1>
-  <p>The Ratel Platform SDK for Python agents: context engineering at runtime, plus sync and self-improvement through the platform.</p>
+  <p>The Ratel Platform SDK for Python agents: context engineering at runtime, plus sync and continuous improvement through the platform.</p>
 
   <p>
     <a href="https://docs.ratel.sh">Docs</a> •

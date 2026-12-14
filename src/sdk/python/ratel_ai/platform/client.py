@@ -1,4 +1,4 @@
-"""`RatelPlatformClient`: the management and supervised self-improvement client."""
+"""`RatelPlatformClient`: the management and supervised continuous improvement client."""
 
 from __future__ import annotations
 

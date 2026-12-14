@@ -6,7 +6,7 @@ import { SkillsClient } from "./skills.js";
 import { SuggestionsClient } from "./suggestions.js";
 import { type PlatformClientOptions, Transport } from "./transport.js";
 /**
- * Management & supervised self-improvement client for Ratel Platform: catalog
+ * Management & supervised continuous improvement client for Ratel Platform: catalog
  * writes, intent analysis, and suggestion review over the v1 HTTP API. Pure
  * fetch — no native addon, no BM25; all analysis and drafting stay server-side.
  *

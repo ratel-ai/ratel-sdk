@@ -1,6 +1,6 @@
 <div align="center">
   <h1>@ratel-ai/sdk</h1>
-  <p>The Ratel Platform SDK for TypeScript and Node.js agents: context engineering at runtime, plus sync and self-improvement through the platform.</p>
+  <p>The Ratel Platform SDK for TypeScript and Node.js agents: context engineering at runtime, plus sync and continuous improvement through the platform.</p>
 
   <p>
     <a href="https://docs.ratel.sh">Docs</a> •
@@ -814,7 +814,7 @@ them only when you use it. Runnable examples are in
 | `ratelCloud`, `RatelCloud`, `RatelCloudOptions` | `ratelPlatform`, `RatelPlatform`, `RatelPlatformOptions` |
 | `MockCloud`, `MockCloudOptions` | `MockPlatform`, `MockPlatformOptions` |
 
-Management & supervised self-improvement client for [Ratel Platform](https://app.ratel.sh): manage a project's
+Management & supervised continuous improvement client for [Ratel Platform](https://app.ratel.sh): manage a project's
 **platform skills catalog**, run **intent analysis** on conversations, and review the resulting
 **skill suggestions** — over the v1 HTTP API, authenticated by a project API key.
 
@@ -834,7 +834,7 @@ const skill = await platform.skills.create({
 });
 await platform.skills.publish(skill.id, { expectedVersion: skill.version });
 
-// — Supervised self-improvement (async: analyze → suggest → poll → review) —
+// — Supervised continuous improvement (async: analyze → suggest → poll → review) —
 const run = await platform.intents.analyze({
   messages: [{ role: "user", content: "how do I rotate the database credentials?" }],
   endUserId: "user-123",
@@ -1451,7 +1451,7 @@ from a real 503.
 
 #### `platform.suggestions` — reviewing machine-drafted proposals
 
-Suggestions are proposals the self-improvement pipeline drafts from usage signals
+Suggestions are proposals the continuous improvement pipeline drafts from usage signals
 (`coverage_gap`, `surfaced_not_invoked`, `tool_error`). Two types:
 
 - **`new_skill`** — a full drafted skill for an uncovered intent; `patch` carries
