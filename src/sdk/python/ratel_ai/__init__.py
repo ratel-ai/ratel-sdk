@@ -1,4 +1,4 @@
-"""The Python SDK for Ratel, the continuous improvement layer for AI agents.
+"""The Python SDK for Ratel, the continuous improvement platform for AI agents.
 
 Mirrors the public surface of the TypeScript SDK (`@ratel-ai/sdk`):
 - `ratel(...)` / `Ratel` — the one construction point: shared tool, skill and

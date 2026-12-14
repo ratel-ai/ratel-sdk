@@ -24,7 +24,7 @@
 
 ## Introduction
 
-The context engineering layer for AI agents. Selects only the tools and skills relevant to each turn, recovering accuracy lost to tool overload and cutting what you pay per call. No vector DB, no infra.
+The SDK of Ratel, the continuous improvement platform for AI agents. It selects only the tools and skills relevant to each turn, recovering accuracy lost to tool overload and cutting what you pay per call. No vector DB, no infra.
 
 ## Why
 
