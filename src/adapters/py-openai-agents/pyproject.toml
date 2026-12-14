@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,7 +7,8 @@ name = "ratel-ai-openai-agents"
 version = "0.1.0"
 description = "Ratel for the OpenAI Agents SDK: serve(agent), with_ratel(agent) and fake(tool, fn), so an OpenAI Agents agent runs in a Ratel sandbox."
 readme = "README.md"
-license = { file = "LICENSE.md" }
+license = "MIT"
+license-files = ["LICENSE.md"]
 authors = [{ name = "Agentified" }]
 requires-python = ">=3.11"
 keywords = ["openai-agents", "ai-agents", "evals", "sandbox", "ratel"]

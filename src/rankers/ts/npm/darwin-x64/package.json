@@ -6,7 +6,8 @@
   ],
   "main": "ratel-rankers.darwin-x64.node",
   "files": [
-    "ratel-rankers.darwin-x64.node"
+    "ratel-rankers.darwin-x64.node",
+    "LICENSE.md"
   ],
   "description": "Decision-model rankers (Jev, OpenAI Decisions) as retrieve/rerank plugins for the Ratel TypeScript SDK.",
   "keywords": [

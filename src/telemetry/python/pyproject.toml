@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,7 +7,8 @@ name = "ratel-ai-telemetry"
 version = "0.6.0"
 description = "Ratel telemetry conventions — the ratel.* overlay on OpenTelemetry gen_ai spans and EventRecords."
 readme = "README.md"
-license = { file = "LICENSE.md" }
+license = "MIT"
+license-files = ["LICENSE.md"]
 authors = [{ name = "Agentified" }]
 requires-python = ">=3.9"
 keywords = [

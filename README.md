@@ -48,4 +48,4 @@ PR titles are conventional commits: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-See `LICENSE.md` and `LICENSE-APACHE`.
+MIT. See [`LICENSE.md`](LICENSE.md) and [`NOTICE`](NOTICE).

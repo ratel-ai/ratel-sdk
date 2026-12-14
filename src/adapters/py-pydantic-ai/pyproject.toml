@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,7 +7,8 @@ name = "ratel-ai-pydantic-ai"
 version = "0.1.0"
 description = "Ratel for Pydantic AI: serve(agent), with_ratel(agent) and fake(tool, fn), so a Pydantic AI agent runs in a Ratel sandbox."
 readme = "README.md"
-license = { file = "LICENSE.md" }
+license = "MIT"
+license-files = ["LICENSE.md"]
 authors = [{ name = "Agentified" }]
 requires-python = ">=3.11"
 keywords = ["pydantic-ai", "ai-agents", "evals", "sandbox", "ratel"]
