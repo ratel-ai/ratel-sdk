@@ -6,7 +6,8 @@
   ],
   "main": "ratel-sdk.linux-arm64-gnu.node",
   "files": [
-    "ratel-sdk.linux-arm64-gnu.node"
+    "ratel-sdk.linux-arm64-gnu.node",
+    "LICENSE.md"
   ],
   "description": "TypeScript SDK for Ratel \u2014 context engineering platform for AI agents. BM25 tool retrieval, MCP ingestion, framework-neutral capability tools.",
   "keywords": [

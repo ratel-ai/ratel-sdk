@@ -14,7 +14,7 @@
     <a href="https://crates.io/crates/ratel-ai-core"><img src="https://img.shields.io/crates/v/ratel-ai-core?label=crates.io&color=e57300" alt="crates.io" /></a>
     <a href="https://github.com/ratel-ai/ratel-sdk/stargazers"><img src="https://img.shields.io/github/stars/ratel-ai/ratel-sdk?style=social" alt="GitHub stars" /></a>
     <a href="https://discord.gg/75vAPdjYqT"><img src="https://img.shields.io/discord/1478702964003705015?label=Discord&logo=discord&logoColor=white&color=5865F2" alt="Discord" /></a>
-    <a href="#license"><img src="https://img.shields.io/badge/license-Apache--2.0%20%26%20MIT-blue" alt="license" /></a>
+    <a href="#license"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license" /></a>
   </p>
 </div>
 
@@ -182,5 +182,5 @@ pnpm install && pnpm -r build && pnpm -r test       # TypeScript
 
 ## License
 
-The `ratel-ai-core` engine is licensed under [Apache-2.0](../../LICENSE-APACHE) — an explicit patent grant for the engine others embed. Everything else (SDKs, telemetry helpers, examples) is [MIT](../../LICENSE.md). See [ADR-0009](../../docs/adr/0009-licensing.md) for the rationale.
+Everything in this repository — the `ratel-ai-core` engine, the SDKs, telemetry helpers, and examples — is [MIT](../../LICENSE.md). Releases of `ratel-ai-core` published before 2026-12-14 were Apache-2.0; see [NOTICE](../../NOTICE).
 

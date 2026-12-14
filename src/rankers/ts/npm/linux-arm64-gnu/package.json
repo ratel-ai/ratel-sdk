@@ -6,7 +6,8 @@
   ],
   "main": "ratel-rankers.linux-arm64-gnu.node",
   "files": [
-    "ratel-rankers.linux-arm64-gnu.node"
+    "ratel-rankers.linux-arm64-gnu.node",
+    "LICENSE.md"
   ],
   "description": "Decision-model rankers (Jev, OpenAI Decisions) as retrieve/rerank plugins for the Ratel TypeScript SDK.",
   "keywords": [

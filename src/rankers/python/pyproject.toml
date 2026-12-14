@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.7,<2.0"]
+requires = ["maturin>=1.9.2,<2.0"]
 build-backend = "maturin"
 
 [project]
@@ -7,7 +7,8 @@ name = "ratel-ai-rankers-plugin"
 version = "0.1.0rc2"
 description = "Decision-model rankers (Jev, OpenAI Decisions) as retrieve/rerank plugins for the Ratel Python SDK."
 readme = "README.md"
-license = { file = "LICENSE.md" }
+license = "MIT"
+license-files = ["LICENSE.md"]
 authors = [{ name = "Agentified" }]
 requires-python = ">=3.9"
 keywords = ["ratel", "reranker", "retrieval", "jev", "openai", "ai-agents", "tool-calling"]
@@ -29,7 +30,7 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.6",
     "mypy>=1.11",
-    "maturin>=1.7,<2.0",
+    "maturin>=1.9.2,<2.0",
 ]
 
 [project.urls]
