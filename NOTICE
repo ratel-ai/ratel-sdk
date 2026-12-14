@@ -8,6 +8,6 @@ Rust crates, the TypeScript and Python SDKs and their native bindings, the
 rankers, the adapters, the CLI, telemetry helpers, and examples — are licensed
 under the MIT License (see LICENSE.md).
 
-Releases of `ratel-ai-core` published before 2026-12-14 were licensed under
-the Apache License, Version 2.0. Copies already obtained under those terms stay
-available under them.
+Releases of `ratel-ai-core` up to and including 0.12.0-rc.7 were licensed
+under the Apache License, Version 2.0. Those versions remain licensed under the
+Apache License, Version 2.0.

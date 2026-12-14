@@ -182,5 +182,5 @@ pnpm install && pnpm -r build && pnpm -r test       # TypeScript
 
 ## License
 
-Everything in this repository — the `ratel-ai-core` engine, the SDKs, telemetry helpers, and examples — is [MIT](../../LICENSE.md). Releases of `ratel-ai-core` published before 2026-12-14 were Apache-2.0; see [NOTICE](../../NOTICE).
+Everything in this repository — the `ratel-ai-core` engine, the SDKs, telemetry helpers, and examples — is [MIT](../../LICENSE.md). Releases of `ratel-ai-core` up to and including 0.12.0-rc.7 remain licensed under Apache-2.0; see [NOTICE](../../NOTICE).
 
