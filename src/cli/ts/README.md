@@ -74,39 +74,6 @@ It asks the Ratel of `--url` (its API root, or its origin), else of `RATEL_BASE_
 | 3 | `connect_unavailable` | This Ratel has no connect API (404) |
 | 4 | `server_error`, `network_error` | Ratel failed or did not answer |
 
-## `ratel mcp add`
-
-```text
-ratel mcp add [--client claude-code|codex|cursor|vscode] [--scope local|project|user] [--url ratel]
-              [--json]
-```
-
-Adds the Ratel MCP server (`<ratel>/api/mcp`) to a coding agent's client and prints how to sign in.
-The client signs the person in with OAuth and keeps the token: the command writes no key.
-
-| Client | What it does |
-|---|---|
-| `claude-code` | `claude mcp add --transport http --scope <scope> ratel <url>`. `--scope` is `local` (default: this folder, for you), `project` (a committed `.mcp.json`) or `user` |
-| `codex` | `codex mcp add ratel --url <url>` |
-| `cursor` | Adds `ratel` to `mcpServers` in `.cursor/mcp.json`, keeping the other servers |
-| `vscode` | Adds `ratel` to `servers` in `.vscode/mcp.json`, keeping the other servers |
-
-Without `--client` it adds the server to the client that runs it, when that one says so in the
-environment (Claude Code sets `CLAUDECODE=1`). A server already there with the same address is left
-as it is. It adds the Ratel of `--url`, else of `RATEL_BASE_URL` (from the environment, else from
-`.env`), else `https://app.ratel.sh`. It reads only `RATEL_BASE_URL` from `.env`.
-
-`--json` prints `{"client", "url", "added", "scope", "file", "signIn"}`.
-
-| Exit | Error | When |
-|---|---|---|
-| 2 | `usage` | No client given or found, a wrong `--scope`, or a config file that is not plain JSON |
-| 3 | `mcp_keys_only` | The MCP server of this Ratel takes project keys, not a sign-in (a self-hosted Ratel) |
-| 3 | `server_exists` | Claude Code has another server named `ratel` |
-| 1 | `client_failed` | The client's own command failed |
-| 4 | `client_missing` | The client's command is not installed |
-| 4 | `server_error`, `network_error` | Ratel failed or did not answer |
-
 ## `ratel.yaml`
 
 ```yaml
