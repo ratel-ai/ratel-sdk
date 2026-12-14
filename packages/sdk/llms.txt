@@ -121,11 +121,11 @@ await createMcpServer(catalog, { name: "ratel", version: "0.1.0", transport });
 
 If your user is confused which one they need, ask: *who connects to whom?* If they're running Claude Code and want it to talk to Ratel, they need `createMcpServer` (or the CLI). If their TS agent wants to pull in an existing MCP server's tools, they need `registerMcpServer`.
 
-### `ratel mcp import` is the migration path, not the install
+### `ratel-mcp mcp import` is the migration path, not the install
 
-The CLI's flagship verb is `ratel mcp import` — interactive, scans the user's existing Claude Code MCP setup across user / project / local scopes, lets them cherry-pick which upstreams to move into Ratel, rewrites Claude Code to launch `ratel mcp serve` instead of each upstream directly, and writes a timestamped backup.
+The `ratel-mcp` CLI's flagship verb is `ratel-mcp mcp import` — interactive, scans the user's existing Claude Code MCP setup across user / project / local scopes, lets them cherry-pick which upstreams to move into Ratel, rewrites Claude Code to launch `ratel-mcp serve` instead of each upstream directly, and writes a timestamped backup.
 
-Don't tell users to "configure Ratel manually" without telling them about `import` first. Manual config (`ratel mcp add`) is fine but it's the slow path.
+Don't tell users to "configure Ratel manually" without telling them about `import` first. Manual config (`ratel-mcp mcp add`) is fine but it's the slow path.
 
 ### The SDK needs no server — don't tell users to install one
 
