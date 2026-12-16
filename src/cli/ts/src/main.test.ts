@@ -55,6 +55,15 @@ function project(yaml: string): string {
   return join(dir, "ratel.yaml");
 }
 
+/** Runs git in the folder, as a fixed author, and answers its stdout. */
+function gitIn(dir: string) {
+  return (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+      cwd: dir,
+      encoding: "utf8",
+    }).trim();
+}
+
 function ratel(argv: string[], env: Record<string, string | undefined> = {}) {
   return main(argv, {
     env: { RATEL_API_KEY: "rtl_test", RATEL_BASE_URL: `${platform.url}/api/v1`, ...env },
@@ -216,14 +225,78 @@ describe("ratel push", () => {
     expect(err).toContain("The limit sandbox_versions_per_day (2) is reached.");
   });
 
+  it("a push from a named branch sends the local branch, and no pull request", async () => {
+    const file = project(HTTP_YAML);
+    const git = gitIn(join(file, ".."));
+    git("init", "-q", "-b", "feat/faster-lookup");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    const head = git("rev-parse", "HEAD");
+
+    const code = await ratel(["push", "-f", file]);
+
+    expect(code).toBe(0);
+    const created = platform.json("/api/v1/sandboxes/versions") as { git: unknown };
+    expect(created.git).toEqual({ commit: head, dirty: false, branch: "feat/faster-lookup" });
+    expect(out).toContain(`commit  ${head.slice(0, 7)} on feat/faster-lookup\n`);
+  });
+
+  it("a push from a detached HEAD sends the commit and no branch", async () => {
+    const file = project(HTTP_YAML);
+    const git = gitIn(join(file, ".."));
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    const head = git("rev-parse", "HEAD");
+    git("checkout", "-q", "--detach");
+
+    const code = await ratel(["push", "-f", file]);
+
+    expect(code).toBe(0);
+    const created = platform.json("/api/v1/sandboxes/versions") as { git: unknown };
+    expect(created.git).toEqual({ commit: head, dirty: false });
+  });
+
+  it("a push from a folder that is not in git sends no git", async () => {
+    const code = await ratel(["push", "-f", project(HTTP_YAML)]);
+    expect(code).toBe(0);
+    const created = platform.json("/api/v1/sandboxes/versions") as Record<string, unknown>;
+    expect(created).not.toHaveProperty("git");
+  });
+
+  it("--ci sends the branch of the job, not the local branch", async () => {
+    const file = project(HTTP_YAML);
+    const dir = join(file, "..");
+    const git = gitIn(dir);
+    git("init", "-q", "-b", "local-name");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    const head = git("rev-parse", "HEAD");
+    const event = join(dir, "..", `event-${Date.now()}.json`);
+    writeFileSync(
+      event,
+      JSON.stringify({ ref: "refs/heads/main", after: head, head_commit: { message: "first" } }),
+    );
+
+    const code = await ratel(["push", "-f", file, "--ci"], {
+      GITHUB_ACTIONS: "true",
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_EVENT_PATH: event,
+      GITHUB_REPOSITORY: "acme/support-agent",
+      GITHUB_REPOSITORY_ID: "4242",
+      GITHUB_REF_NAME: "main",
+    });
+
+    expect(err).not.toContain("ratel: ");
+    expect(code).toBe(0);
+    const created = platform.json("/api/v1/sandboxes/versions") as { git: Record<string, unknown> };
+    expect(created.git).toMatchObject({ branch: "main", pullRequest: null, title: "first" });
+  });
+
   it("--ci sends the pull request, its base and the diff from a GitHub Actions job", async () => {
     const file = project(HTTP_YAML);
     const dir = join(file, "..");
-    const git = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
-        cwd: dir,
-        encoding: "utf8",
-      }).trim();
+    const git = gitIn(dir);
     git("init", "-q");
     git("add", ".");
     git("commit", "-q", "-m", "first");

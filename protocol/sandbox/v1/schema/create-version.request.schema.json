@@ -30,7 +30,7 @@
             "fullName": { "type": "string", "minLength": 1, "description": "owner/name." }
           }
         },
-        "branch": { "type": "string", "minLength": 1, "description": "The branch: a pull request's head branch, else the pushed branch." },
+        "branch": { "type": "string", "minLength": 1, "description": "The branch. With `ratel push --ci`: a pull request's head branch, else the pushed branch. Without: the checked-out local branch, left out on a detached HEAD." },
         "pullRequest": { "type": ["integer", "null"], "minimum": 1, "description": "The pull request number, or null for a push." },
         "baseCommit": { "type": ["string", "null"], "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$", "description": "What the change compares against: the pull request's base, or the branch's previous head. Null for a new branch." },
         "title": { "type": "string", "description": "The pull request's title, else the first line of the commit message." },

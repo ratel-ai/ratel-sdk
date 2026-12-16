@@ -5,7 +5,7 @@ import { type CiDeps, type CiGit, readCiGit, requireActions } from "./ci.js";
 import { loadConfig } from "./config.js";
 import { checkDocker, type Docker } from "./docker.js";
 import { EXIT, type ExitCode, UsageError } from "./errors.js";
-import { readGit } from "./git.js";
+import { type LocalGit, readGit } from "./git.js";
 import { resolveImage } from "./image.js";
 import { logsBlock, megabytes, oneLine, short } from "./output.js";
 import { platformClient, poll, type Version } from "./platform.js";
@@ -32,8 +32,8 @@ export interface CommandIo {
 /** What `ratel push --json` prints. */
 export interface PushResult extends Version {
   image: { ref: string; digest: string; platform: string };
-  /** With `--ci`, also the CI fields of `git`, without the diff. */
-  git?: { commit: string; dirty: boolean } & Partial<Omit<CiGit, "diff">>;
+  /** The local `git`; with `--ci`, also the CI fields, without the diff (the job's branch wins). */
+  git?: LocalGit & Partial<Omit<CiGit, "diff">>;
   bundle: { sha256: string; bytes: number };
 }
 
