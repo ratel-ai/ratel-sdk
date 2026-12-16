@@ -52,3 +52,16 @@ pub(crate) fn read_http_request_full(stream: &mut std::net::TcpStream) -> MockHt
         }
     }
 }
+
+/// The host forms that the Rust, TypeScript and Python tests share, as URLs on
+/// `port`: those of this computer, then those of others.
+pub(crate) fn address_urls(port: u16) -> (Vec<String>, Vec<String>) {
+    let hosts: serde_json::Value =
+        serde_json::from_str(include_str!("../../test-data/addresses.json")).unwrap();
+    let urls = |list: &str| {
+        let hosts = hosts[list].as_array().unwrap();
+        let hosts = hosts.iter().map(|host| host.as_str().unwrap());
+        hosts.map(|host| format!("http://{host}:{port}")).collect()
+    };
+    (urls("thisComputer"), urls("otherComputers"))
+}
