@@ -718,6 +718,11 @@ const llm = anthropic(model.model);
   the fallback's.
 - With no published copy and no `fallback`, `get` throws `AgentConfigNotFoundError` (`kind`,
   `itemName`; from `@ratel-ai/sdk/platform`).
+- Each `prompts.get` records a `ratel.prompt.read` span with `ratel.prompt.name`,
+  `ratel.prompt.version` (the published version as a string; absent for a fallback) and
+  `ratel.prompt.source` (`platform` or `fallback`). The span is a child of the active span, so
+  Ratel knows which prompt version each run used: read the prompt inside the run. The span never
+  holds the prompt text or the variables, and the SDK never changes the active span.
 - `prompts.list()` and `models.list()` give the published items (empty until the first fetch
   succeeds). `status` is `pending`, `ok`, `error`, `disabled`, `off` or `closed`; `configVersion`
   names the copy in use. `refresh()` fetches now and resolves `true` when the copy changed.

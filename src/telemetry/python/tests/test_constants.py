@@ -84,6 +84,10 @@ from ratel_ai_telemetry import (
     RATEL_EXPERIMENT_UNIT,
     RATEL_EXPERIMENT_UNIT_BAGGAGE_KEY,
     RATEL_ORIGIN,
+    RATEL_PROMPT_NAME,
+    RATEL_PROMPT_READ,
+    RATEL_PROMPT_SOURCE,
+    RATEL_PROMPT_VERSION,
     RATEL_SEARCH,
     RATEL_SEARCH_HIT_COUNT,
     RATEL_SEARCH_QUERY,
@@ -124,6 +128,7 @@ def test_names_the_ratel_spans_per_the_pin() -> None:
     assert RATEL_SKILL_LOAD == "ratel.skill.load"
     assert RATEL_UPSTREAM_REGISTER == "ratel.upstream.register"
     assert RATEL_AUTH_FLOW == "ratel.auth.flow"
+    assert RATEL_PROMPT_READ == "ratel.prompt.read"
 
 
 def test_names_the_runtime_event_join_key() -> None:
@@ -191,6 +196,9 @@ def test_ratel_attribute_keys_match_the_pin() -> None:
     assert RATEL_UPSTREAM_TOOL_COUNT == "ratel.upstream.tool_count"
     assert RATEL_SKILL_ID == "ratel.skill.id"
     assert RATEL_AUTH_OUTCOME == "ratel.auth.outcome"
+    assert RATEL_PROMPT_NAME == "ratel.prompt.name"
+    assert RATEL_PROMPT_VERSION == "ratel.prompt.version"
+    assert RATEL_PROMPT_SOURCE == "ratel.prompt.source"
     assert RATEL_EXPERIMENT_ID == "ratel.experiment.id"
     assert RATEL_EXPERIMENT_SELECTION_ID == "ratel.experiment.selection_id"
     assert RATEL_EXPERIMENT_ARM == "ratel.experiment.arm"
@@ -304,6 +312,9 @@ def test_every_ratel_attribute_key_is_namespaced() -> None:
         RATEL_UPSTREAM_TOOL_COUNT,
         RATEL_SKILL_ID,
         RATEL_AUTH_OUTCOME,
+        RATEL_PROMPT_NAME,
+        RATEL_PROMPT_VERSION,
+        RATEL_PROMPT_SOURCE,
         RATEL_EXPERIMENT_ID,
         RATEL_EXPERIMENT_SELECTION_ID,
         RATEL_EXPERIMENT_ARM,
@@ -364,6 +375,9 @@ def test_attribute_keys_are_unique() -> None:
         RATEL_UPSTREAM_TOOL_COUNT,
         RATEL_SKILL_ID,
         RATEL_AUTH_OUTCOME,
+        RATEL_PROMPT_NAME,
+        RATEL_PROMPT_VERSION,
+        RATEL_PROMPT_SOURCE,
         RATEL_EXPERIMENT_ID,
         RATEL_EXPERIMENT_SELECTION_ID,
         RATEL_EXPERIMENT_ARM,

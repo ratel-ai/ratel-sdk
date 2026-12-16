@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **`RATEL_PROMPT_READ`, `RATEL_PROMPT_NAME`, `RATEL_PROMPT_VERSION` and `RATEL_PROMPT_SOURCE`**: the `ratel.prompt.read` span and its attributes, which managed prompt (and which published version) a run read.
+
 ### Fixed
 
 - **`init()` works with OpenTelemetry 1.46.** That release moved the logs API from `opentelemetry._logs` to `opentelemetry.logs`; `init()` finds the default logger provider in either place.

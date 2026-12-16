@@ -89,6 +89,8 @@ export const RATEL_UPSTREAM_REGISTER = "ratel.upstream.register";
 
 /** `ratel.auth.flow` — MCP auth flow. */
 export const RATEL_AUTH_FLOW = "ratel.auth.flow";
+/** `ratel.prompt.read` — one read of a managed prompt (agent config). */
+export const RATEL_PROMPT_READ = "ratel.prompt.read";
 
 // ---------------------------------------------------------------------------
 // EventRecord names (CONVENTIONS.md)
@@ -194,6 +196,12 @@ export const RATEL_SKILL_ID = "ratel.skill.id";
 
 /** `ratel.auth.outcome` — `ok` / `refreshed` / `needs_auth` / `failed` (see {@link AuthOutcome}). */
 export const RATEL_AUTH_OUTCOME = "ratel.auth.outcome";
+/** `ratel.prompt.name` — the managed prompt read, on the `ratel.prompt.read` span. */
+export const RATEL_PROMPT_NAME = "ratel.prompt.name";
+/** `ratel.prompt.version` — the published version served, as a decimal string; absent for a fallback. */
+export const RATEL_PROMPT_VERSION = "ratel.prompt.version";
+/** `ratel.prompt.source` — `platform` (the published copy) or `fallback` (the caller's text). */
+export const RATEL_PROMPT_SOURCE = "ratel.prompt.source";
 
 /** `ratel.experiment.id` — configured experiment id. */
 export const RATEL_EXPERIMENT_ID = "ratel.experiment.id";

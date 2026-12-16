@@ -30,6 +30,7 @@ from ..types import (
     AgentConfigPrompt,
     AgentConfigSettingValue,
 )
+from .prompt_telemetry import record_prompt_read
 from .retry import BackgroundTasks, Sleep, non_negative, start_timer
 
 __all__ = [
@@ -197,7 +198,8 @@ class ExperimentalPrompts:
     ) -> ExperimentalPrompt:
         """Return the published prompt ``name`` rendered, else ``fallback`` rendered.
 
-        Synchronous: it reads the cached copy and sends no request.
+        Synchronous: it reads the cached copy and sends no request. Each read records a
+        ``ratel.prompt.read`` span (name, version, source; never the text) in the current trace.
 
         Args:
             name: The name of the prompt.
@@ -216,7 +218,7 @@ class ExperimentalPrompts:
         if template is None:
             raise AgentConfigNotFoundError("prompt", name, self._owner.status)
         rendered = render_prompt(template, variables or {})
-        return ExperimentalPrompt(
+        prompt = ExperimentalPrompt(
             name=name,
             text=rendered.text,
             variables=tuple(prompt_variables(template)),
@@ -224,6 +226,8 @@ class ExperimentalPrompts:
             version=published["version"] if published is not None else None,
             source="platform" if published is not None else "fallback",
         )
+        record_prompt_read(prompt.name, prompt.version, prompt.source)
+        return prompt
 
     def list(self) -> list[AgentConfigPrompt]:
         """Return copies of the published prompts, not rendered. Empty before the first fetch."""

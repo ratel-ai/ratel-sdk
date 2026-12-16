@@ -93,6 +93,10 @@ from ratel_ai_telemetry import (
     RATEL_EXPERIMENT_TURN,
     RATEL_EXPERIMENT_UNIT,
     RATEL_ORIGIN,
+    RATEL_PROMPT_NAME,
+    RATEL_PROMPT_READ,
+    RATEL_PROMPT_SOURCE,
+    RATEL_PROMPT_VERSION,
     RATEL_SEARCH,
     RATEL_SEARCH_HIT_COUNT,
     RATEL_SEARCH_QUERY,
@@ -122,6 +126,7 @@ SPAN_NAME = {
     "ratel_skill_load": RATEL_SKILL_LOAD,
     "ratel_upstream_register": RATEL_UPSTREAM_REGISTER,
     "ratel_auth_flow": RATEL_AUTH_FLOW,
+    "ratel_prompt_read": RATEL_PROMPT_READ,
 }
 
 # Logical attribute id -> the attribute-key constant under test.
@@ -185,6 +190,9 @@ ATTR_KEY = {
     "ratel_upstream_transport": RATEL_UPSTREAM_TRANSPORT,
     "ratel_upstream_tool_count": RATEL_UPSTREAM_TOOL_COUNT,
     "ratel_auth_outcome": RATEL_AUTH_OUTCOME,
+    "ratel_prompt_name": RATEL_PROMPT_NAME,
+    "ratel_prompt_version": RATEL_PROMPT_VERSION,
+    "ratel_prompt_source": RATEL_PROMPT_SOURCE,
     "ratel_catalog_content_hash": RATEL_CATALOG_CONTENT_HASH,
     "ratel_catalog_description": RATEL_CATALOG_DESCRIPTION,
     "ratel_catalog_id": RATEL_CATALOG_ID,

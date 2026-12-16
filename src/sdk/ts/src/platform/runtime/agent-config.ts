@@ -15,6 +15,7 @@ import type {
   AgentConfigResponse,
   AgentConfigSettingValue,
 } from "../types.js";
+import { recordPromptRead } from "./prompt-telemetry.js";
 import { nonNegative } from "./retry.js";
 
 const DEFAULT_POLL_INTERVAL_MS = 300_000;
@@ -117,7 +118,8 @@ export interface ExperimentalModel {
 export interface ExperimentalPrompts {
   /**
    * The published prompt `name` rendered with `variables`, else `fallback` rendered by the same
-   * rule. Synchronous: it reads the cached copy and sends no request.
+   * rule. Synchronous: it reads the cached copy and sends no request. Each read records a
+   * `ratel.prompt.read` span (name, version, source; never the text) in the active trace.
    *
    * @throws {AgentConfigNotFoundError} No published copy and no `fallback`.
    */
@@ -323,7 +325,7 @@ function promptsOf(view: View): ExperimentalPrompts {
       const template = published?.text ?? options.fallback;
       if (template === undefined) throw new AgentConfigNotFoundError("prompt", name, view.status);
       const rendered = renderPrompt(template, options.variables ?? {});
-      return {
+      const prompt: ExperimentalPrompt = {
         name,
         text: rendered.text,
         variables: promptVariables(template),
@@ -331,6 +333,8 @@ function promptsOf(view: View): ExperimentalPrompts {
         version: published?.version ?? null,
         source: published ? "platform" : "fallback",
       };
+      recordPromptRead(prompt);
+      return prompt;
     },
     list: () =>
       [...(view.copy?.prompts.values() ?? [])].map((p) => ({ ...p, variables: [...p.variables] })),
