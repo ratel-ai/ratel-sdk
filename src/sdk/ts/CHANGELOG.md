@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 
 - **Each prompt read records the prompt version it served.** `prompts.get` emits a `ratel.prompt.read` span, as a child of the active span, with `ratel.prompt.name`, `ratel.prompt.version` (the published version as a string; absent for a fallback) and `ratel.prompt.source` (`platform` or `fallback`). Ratel Platform reads them to know the prompt version of each run. The span never holds the prompt text or the variables, and the SDK never changes the active span.
-  Needs `@ratel-ai/telemetry` with the `ratel.prompt.*` vocabulary.
+  With an older `@ratel-ai/telemetry`, the SDK uses the same names.
 
 ## [0.17.0] - 2026-12-09
 
