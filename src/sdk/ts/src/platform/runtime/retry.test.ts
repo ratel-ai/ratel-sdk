@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRetryConfig, requestWithRetry, sleep, withKeepAlive } from "./retry.js";
+import {
+  createRetryConfig,
+  parseRetryAfter,
+  requestWithRetry,
+  sleep,
+  withKeepAlive,
+} from "./retry.js";
 
 describe("requestWithRetry", () => {
   it("returns redirects without retrying", async () => {
@@ -37,6 +43,32 @@ describe("requestWithRetry", () => {
 
     expect(sleeps).toEqual([50, 75]);
     expect(random).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses normal backoff for an empty Retry-After header", async () => {
+    const delays: number[] = [];
+    const request = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+
+    await requestWithRetry(
+      request,
+      createRetryConfig({ maxAttempts: 2, initialBackoffMs: 100, random: () => 1 }),
+      async (ms) => {
+        delays.push(ms);
+      },
+    );
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(delays).toEqual([100]);
+  });
+});
+
+describe("parseRetryAfter", () => {
+  it("ignores empty and whitespace-only values", () => {
+    expect(parseRetryAfter("")).toBeUndefined();
+    expect(parseRetryAfter(" \t ")).toBeUndefined();
   });
 });
 
