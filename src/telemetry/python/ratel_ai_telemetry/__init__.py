@@ -67,6 +67,8 @@ RATEL_UPSTREAM_REGISTER: Final = "ratel.upstream.register"
 
 #: ratel.auth.flow — MCP auth flow.
 RATEL_AUTH_FLOW: Final = "ratel.auth.flow"
+#: ratel.prompt.read — one read of a managed prompt (agent config).
+RATEL_PROMPT_READ: Final = "ratel.prompt.read"
 
 # ---------------------------------------------------------------------------
 # EventRecord names (CONVENTIONS.md)
@@ -168,6 +170,12 @@ RATEL_SKILL_ID: Final = "ratel.skill.id"
 
 #: ratel.auth.outcome — "ok" / "refreshed" / "needs_auth" / "failed" (see AuthOutcome).
 RATEL_AUTH_OUTCOME: Final = "ratel.auth.outcome"
+#: ratel.prompt.name — the managed prompt read, on the ratel.prompt.read span.
+RATEL_PROMPT_NAME: Final = "ratel.prompt.name"
+#: ratel.prompt.version — the published version served, as a decimal string; absent for a fallback.
+RATEL_PROMPT_VERSION: Final = "ratel.prompt.version"
+#: ratel.prompt.source — platform (the published copy) or fallback (the caller's text).
+RATEL_PROMPT_SOURCE: Final = "ratel.prompt.source"
 
 #: ratel.experiment.id — configured experiment id.
 RATEL_EXPERIMENT_ID: Final = "ratel.experiment.id"
@@ -468,7 +476,11 @@ __all__ = [
     "GEN_AI_TOOL_CALL_RESULT",
     "GEN_AI_TOOL_NAME",
     "RATEL_AUTH_FLOW",
+    "RATEL_PROMPT_READ",
     "RATEL_AUTH_OUTCOME",
+    "RATEL_PROMPT_NAME",
+    "RATEL_PROMPT_VERSION",
+    "RATEL_PROMPT_SOURCE",
     "RATEL_CATALOG_CONTENT_HASH",
     "RATEL_CATALOG_DEFINITION",
     "RATEL_CATALOG_DESCRIPTION",

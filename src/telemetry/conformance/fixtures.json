@@ -273,6 +273,21 @@
       }
     },
     {
+      "name": "managed prompt read span with the published version",
+      "span": "ratel_prompt_read",
+      "set": {
+        "ratel_prompt_name": "support-agent",
+        "ratel_prompt_version": "3",
+        "ratel_prompt_source": "platform"
+      },
+      "expect_name": "ratel.prompt.read",
+      "expect_attributes": {
+        "ratel.prompt.name": "support-agent",
+        "ratel.prompt.version": "3",
+        "ratel.prompt.source": "platform"
+      }
+    },
+    {
       "name": "upstream MCP register span",
       "span": "ratel_upstream_register",
       "set": {

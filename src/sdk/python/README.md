@@ -521,6 +521,11 @@ model = config.models.get(
   with the fallback's.
 - With no published copy and no `fallback`, `get` raises `AgentConfigNotFoundError` (a
   `LookupError` with `kind` and `item_name`, from `ratel_ai.platform.runtime`).
+- Each `prompts.get` records a `ratel.prompt.read` span with `ratel.prompt.name`,
+  `ratel.prompt.version` (the published version as a string; absent for a fallback) and
+  `ratel.prompt.source` (`platform` or `fallback`). The span is a child of the current span, so
+  Ratel knows which prompt version each run used: read the prompt inside the run. The span never
+  holds the prompt text or the variables, and the SDK never changes the current span.
 - `prompts.list()` and `models.list()` return copies of the published items (empty until the
   first fetch succeeds). `status` is `pending`, `ok`, `error`, `disabled`, `off` or `closed`;
   `config_version` names the copy in use. `await refresh()` fetches now and returns `True` when

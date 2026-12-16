@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **The `ratel.prompt.read` span and the `ratel.prompt.name`, `ratel.prompt.version` and `ratel.prompt.source` attributes**: which managed prompt (and which published version) a run read.
+
 ## [0.4.1] - 2026-11-22
 
 ### Changed

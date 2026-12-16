@@ -54,11 +54,21 @@ function reachableFrom(entry: string): string[] {
 describe("the ./platform entry point", () => {
   const rootGraph = reachableFrom(join(SRC, "index.ts"));
 
-  it("reaches no OpenTelemetry import", () => {
+  it("reaches no OpenTelemetry import but the API", () => {
+    // `@opentelemetry/api` is a hard dependency of the package (no install, no-op without a
+    // provider): the prompt reads of the agent config record a `ratel.prompt.read` span with it.
     const offenders = rootGraph.filter((file) =>
-      importsOf(file).some((spec) => spec.startsWith("@opentelemetry/")),
+      importsOf(file).some(
+        (spec) => spec.startsWith("@opentelemetry/") && spec !== "@opentelemetry/api",
+      ),
     );
     expect(offenders.map((f) => relative(SRC, f))).toEqual([]);
+  });
+
+  it("reaches the OpenTelemetry API only from the prompt read telemetry", () => {
+    const users = rootGraph.filter((file) => importsOf(file).includes("@opentelemetry/api"));
+    expect(users.map((f) => relative(SRC, f))).toEqual(["runtime/prompt-telemetry.ts"]);
+    expect(PKG.dependencies?.["@opentelemetry/api"]).toBeDefined();
   });
 
   it("does not pull in the telemetry module at all", () => {

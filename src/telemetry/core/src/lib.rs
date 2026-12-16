@@ -41,6 +41,8 @@ pub const RATEL_SKILL_LOAD: &str = "ratel.skill.load";
 pub const RATEL_UPSTREAM_REGISTER: &str = "ratel.upstream.register";
 /// `ratel.auth.flow` — MCP auth flow.
 pub const RATEL_AUTH_FLOW: &str = "ratel.auth.flow";
+/// `ratel.prompt.read` — one read of a managed prompt (agent config).
+pub const RATEL_PROMPT_READ: &str = "ratel.prompt.read";
 
 // ---------------------------------------------------------------------------
 // EventRecord names (CONVENTIONS.md)
@@ -120,6 +122,12 @@ pub const RATEL_UPSTREAM_TOOL_COUNT: &str = "ratel.upstream.tool_count";
 pub const RATEL_SKILL_ID: &str = "ratel.skill.id";
 /// `ratel.auth.outcome` — `ok` / `refreshed` / `needs_auth` / `failed` (see [`AuthOutcome`]).
 pub const RATEL_AUTH_OUTCOME: &str = "ratel.auth.outcome";
+/// `ratel.prompt.name` — the managed prompt read, on the `ratel.prompt.read` span.
+pub const RATEL_PROMPT_NAME: &str = "ratel.prompt.name";
+/// `ratel.prompt.version` — the published version served, as a decimal string; absent for a fallback.
+pub const RATEL_PROMPT_VERSION: &str = "ratel.prompt.version";
+/// `ratel.prompt.source` — `platform` (the published copy) or `fallback` (the caller's text).
+pub const RATEL_PROMPT_SOURCE: &str = "ratel.prompt.source";
 /// `ratel.experiment.id` — configured experiment id.
 pub const RATEL_EXPERIMENT_ID: &str = "ratel.experiment.id";
 /// `ratel.experiment.selection_id` — opaque selection correlation id.
@@ -494,6 +502,9 @@ mod tests {
         assert_eq!(RATEL_UPSTREAM_TOOL_COUNT, "ratel.upstream.tool_count");
         assert_eq!(RATEL_SKILL_ID, "ratel.skill.id");
         assert_eq!(RATEL_AUTH_OUTCOME, "ratel.auth.outcome");
+        assert_eq!(RATEL_PROMPT_NAME, "ratel.prompt.name");
+        assert_eq!(RATEL_PROMPT_VERSION, "ratel.prompt.version");
+        assert_eq!(RATEL_PROMPT_SOURCE, "ratel.prompt.source");
         assert_eq!(RATEL_EXPERIMENT_ID, "ratel.experiment.id");
         assert_eq!(
             RATEL_EXPERIMENT_SELECTION_ID,
@@ -730,6 +741,7 @@ mod tests {
         assert_eq!(RATEL_SKILL_LOAD, "ratel.skill.load");
         assert_eq!(RATEL_UPSTREAM_REGISTER, "ratel.upstream.register");
         assert_eq!(RATEL_AUTH_FLOW, "ratel.auth.flow");
+        assert_eq!(RATEL_PROMPT_READ, "ratel.prompt.read");
     }
 
     #[test]
@@ -778,6 +790,9 @@ mod tests {
             RATEL_UPSTREAM_TOOL_COUNT,
             RATEL_SKILL_ID,
             RATEL_AUTH_OUTCOME,
+            RATEL_PROMPT_NAME,
+            RATEL_PROMPT_VERSION,
+            RATEL_PROMPT_SOURCE,
             RATEL_EXPERIMENT_ID,
             RATEL_EXPERIMENT_SELECTION_ID,
             RATEL_EXPERIMENT_ARM,
@@ -842,6 +857,9 @@ mod tests {
             RATEL_UPSTREAM_TOOL_COUNT,
             RATEL_SKILL_ID,
             RATEL_AUTH_OUTCOME,
+            RATEL_PROMPT_NAME,
+            RATEL_PROMPT_VERSION,
+            RATEL_PROMPT_SOURCE,
             RATEL_EXPERIMENT_ID,
             RATEL_EXPERIMENT_SELECTION_ID,
             RATEL_EXPERIMENT_ARM,
@@ -908,6 +926,7 @@ mod tests {
             RATEL_SKILL_LOAD,
             RATEL_UPSTREAM_REGISTER,
             RATEL_AUTH_FLOW,
+            RATEL_PROMPT_READ,
         ];
         let unique: std::collections::HashSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len(), "duplicate span name");
