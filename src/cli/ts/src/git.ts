@@ -17,14 +17,20 @@ const MAX_BRANCH_CHARS = 255;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what it finds
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
-/** The commit of the folder, its local branch, and whether it has changes. Not a git folder: undefined. */
-export async function readGit(dir: string): Promise<LocalGit | undefined> {
+/**
+ * The commit of the folder, whether it has changes and, with `branch`, its local branch. Not a git
+ * folder: undefined.
+ */
+export async function readGit(
+  dir: string,
+  options: { branch: boolean },
+): Promise<LocalGit | undefined> {
   try {
     const { stdout: commit } = await run("git", ["rev-parse", "HEAD"], { cwd: dir });
     const { stdout: changes } = await run("git", ["status", "--porcelain", "--", "."], {
       cwd: dir,
     });
-    const branch = await readBranch(dir);
+    const branch = options.branch ? await readBranch(dir) : undefined;
     return {
       commit: commit.trim(),
       dirty: changes.trim().length > 0,

@@ -23,6 +23,7 @@ You need Docker for `ratel push` and `ratel run --local`. You need a project key
 |---|---|
 | `RATEL_API_KEY` | A project key of Ratel (`ratel push`, `ratel run`) |
 | `RATEL_BASE_URL` | The API root of your Ratel, with `/api/v1` (for example `http://localhost:3000/api/v1`). Required: no default (but for `ratel connect`) |
+| `RATEL_PUSH_LOCAL_BRANCH` | `1`: a plain `ratel push` also sends the checked-out branch as `git.branch`. Off by default (a temporary switch, below) |
 | `RATEL_HEALTH_TIMEOUT_MS` | How long `ratel run --local` waits for `GET /ratel/health`. Default 30000 |
 
 ## `ratel connect`
@@ -107,12 +108,17 @@ ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--tim
 1. Reads and checks `ratel.yaml`, then checks Docker and `RATEL_API_KEY`.
 2. Builds the image with `docker build` (`--platform linux/amd64` by default), or takes `--image` or
    `image.ref`.
-3. Saves the image with `docker save` and gzip, and reads the git commit of the folder and its
-   checked-out branch (no branch on a detached HEAD; no git outside a git checkout).
+3. Saves the image with `docker save` and gzip, and reads the git commit of the folder. With
+   `RATEL_PUSH_LOCAL_BRANCH=1`, it also reads the checked-out branch (no branch on a detached HEAD).
+   Outside a git checkout it sends no git.
+
+`RATEL_PUSH_LOCAL_BRANCH` is a temporary opt-in switch, off by default. When the local branch is on
+for all pushes, a release removes the switch and its off path, and `ratel push` always sends the
+branch. It does not change `--ci`: the job's branch is sent with or without it.
 4. Creates a version on Ratel with the parsed `ratel.yaml`, uploads the tarball and finalizes it.
 5. Waits until the version is `ready` or `failed` (default 900 s; `--no-wait` does not wait).
 
-It prints the version, the image, the commit and its branch, the status, the smoke result and a link. When the
+It prints the version, the image, the commit (and its branch, when sent), the status, the smoke result and a link. When the
 smoke check fails, it prints the contract error and the container logs.
 
 | Flag | Use |
@@ -133,7 +139,7 @@ workflow: [`templates/ratel.yml`](templates/ratel.yml).
 
 `--ci` reads the job's environment (`GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH`,
 `GITHUB_REPOSITORY_ID`, `GITHUB_REPOSITORY`, `GITHUB_HEAD_REF`, `GITHUB_REF_NAME`) and adds these
-to `git` (the job's `branch` replaces the local branch):
+to `git` (the job's `branch` replaces a local branch):
 
 | Field | A pull request | A push |
 |---|---|---|

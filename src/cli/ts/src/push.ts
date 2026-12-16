@@ -20,6 +20,13 @@ export interface PushOptions {
   ci?: boolean;
 }
 
+/**
+ * The opt-in switch of the local branch on a plain push: `RATEL_PUSH_LOCAL_BRANCH=1` sends the
+ * checked-out branch as `git.branch`. Off by default. Remove the switch, and its off path, once
+ * the branch is on for all pushes (the flag cleanup PR).
+ */
+export const LOCAL_BRANCH_SWITCH = "RATEL_PUSH_LOCAL_BRANCH";
+
 export interface CommandIo {
   env: Record<string, string | undefined>;
   docker: Docker;
@@ -45,7 +52,7 @@ export async function push(options: PushOptions, io: CommandIo): Promise<PushRes
   const loaded = await loadConfig(options.file);
   const client = platformClient(io.env);
   // `--ci` fails before the build: a wrong checkout costs nothing.
-  const git = await readGit(loaded.dir);
+  const git = await readGit(loaded.dir, { branch: io.env[LOCAL_BRANCH_SWITCH] === "1" });
   let ci: CiGit | undefined;
   if (options.ci) {
     requireActions(io.env);

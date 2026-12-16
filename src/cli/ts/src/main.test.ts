@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
 import { FakeDocker, FakePlatform } from "./test-support/fakes.js";
 
+/** The opt-in switch of the local branch on a plain push (remove with the switch). */
+const LOCAL_BRANCH_ON = { RATEL_PUSH_LOCAL_BRANCH: "1" };
+
 const HTTP_YAML = `name: support-agent
 input:
   example: { message: "Where is order 42?" }
@@ -225,7 +228,7 @@ describe("ratel push", () => {
     expect(err).toContain("The limit sandbox_versions_per_day (2) is reached.");
   });
 
-  it("a push from a named branch sends the local branch, and no pull request", async () => {
+  it("by default, a push from a named branch sends only the commit (RATEL_PUSH_LOCAL_BRANCH off)", async () => {
     const file = project(HTTP_YAML);
     const git = gitIn(join(file, ".."));
     git("init", "-q", "-b", "feat/faster-lookup");
@@ -237,11 +240,27 @@ describe("ratel push", () => {
 
     expect(code).toBe(0);
     const created = platform.json("/api/v1/sandboxes/versions") as { git: unknown };
+    expect(created.git).toEqual({ commit: head, dirty: false });
+    expect(out).toContain(`commit  ${head.slice(0, 7)}\n`);
+  });
+
+  it("with RATEL_PUSH_LOCAL_BRANCH=1, a push from a named branch sends the local branch, and no pull request", async () => {
+    const file = project(HTTP_YAML);
+    const git = gitIn(join(file, ".."));
+    git("init", "-q", "-b", "feat/faster-lookup");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    const head = git("rev-parse", "HEAD");
+
+    const code = await ratel(["push", "-f", file], LOCAL_BRANCH_ON);
+
+    expect(code).toBe(0);
+    const created = platform.json("/api/v1/sandboxes/versions") as { git: unknown };
     expect(created.git).toEqual({ commit: head, dirty: false, branch: "feat/faster-lookup" });
     expect(out).toContain(`commit  ${head.slice(0, 7)} on feat/faster-lookup\n`);
   });
 
-  it("a push from a detached HEAD sends the commit and no branch", async () => {
+  it("with RATEL_PUSH_LOCAL_BRANCH=1, a push from a detached HEAD sends the commit and no branch", async () => {
     const file = project(HTTP_YAML);
     const git = gitIn(join(file, ".."));
     git("init", "-q");
@@ -250,21 +269,24 @@ describe("ratel push", () => {
     const head = git("rev-parse", "HEAD");
     git("checkout", "-q", "--detach");
 
-    const code = await ratel(["push", "-f", file]);
+    const code = await ratel(["push", "-f", file], LOCAL_BRANCH_ON);
 
     expect(code).toBe(0);
     const created = platform.json("/api/v1/sandboxes/versions") as { git: unknown };
     expect(created.git).toEqual({ commit: head, dirty: false });
   });
 
-  it("a push from a folder that is not in git sends no git", async () => {
-    const code = await ratel(["push", "-f", project(HTTP_YAML)]);
+  it("with RATEL_PUSH_LOCAL_BRANCH=1, a push from a folder that is not in git sends no git", async () => {
+    const code = await ratel(["push", "-f", project(HTTP_YAML)], LOCAL_BRANCH_ON);
     expect(code).toBe(0);
     const created = platform.json("/api/v1/sandboxes/versions") as Record<string, unknown>;
     expect(created).not.toHaveProperty("git");
   });
 
-  it("--ci sends the branch of the job, not the local branch", async () => {
+  it.each([
+    ["off", {}],
+    ["on", { RATEL_PUSH_LOCAL_BRANCH: "1" }],
+  ])("--ci sends the branch of the job, not the local branch (RATEL_PUSH_LOCAL_BRANCH %s)", async (_state, flag) => {
     const file = project(HTTP_YAML);
     const dir = join(file, "..");
     const git = gitIn(dir);
@@ -285,6 +307,7 @@ describe("ratel push", () => {
       GITHUB_REPOSITORY: "acme/support-agent",
       GITHUB_REPOSITORY_ID: "4242",
       GITHUB_REF_NAME: "main",
+      ...flag,
     });
 
     expect(err).not.toContain("ratel: ");
