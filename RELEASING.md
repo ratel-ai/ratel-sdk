@@ -104,8 +104,6 @@ owner deprecates the gateway versions: `npm deprecate "@ratel-ai/cli@<=0.3.0-rc.
 The SDKs moved here from `ratel-ai/ratel` (the platform repo). ADR links below point at
 `ratel-ai/ratel`'s `docs/adr/`.
 
-`@ratel-ai/mcp-server` ships from a sibling repo, [ratel-ai/ratel-mcp](https://github.com/ratel-ai/ratel-mcp), on its own cadence.
-
 ## How the release pipeline is wired
 
 - **`release.yml`** — fires on any `core-v*` / `sdk-ts-v*` / `sdk-py-v*` / `telemetry-core-v*` /
