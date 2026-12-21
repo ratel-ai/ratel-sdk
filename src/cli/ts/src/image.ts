@@ -36,7 +36,7 @@ export async function resolveImage(
     return found;
   }
   const build = config.image && !("ref" in config.image) ? config.image : {};
-  const tag = `ratel-local/${config.name}:latest`;
+  const tag = `ratel-sandbox/${config.name}:latest`;
   const dockerfile = resolve(dir, build.dockerfile ?? "Dockerfile");
   const context = resolve(dir, build.context ?? ".");
   options.progress(`› docker build ${tag}\n`);

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+
+- The image that `ratel push`, `ratel run --local` and `ratel doctor` build has the tag `ratel-sandbox/<name>:latest`, in place of `ratel-local/<name>:latest`. The CLI builds the image on each command, so there is nothing to migrate. Change a script that uses the old tag. To remove an old image, run `docker image rm ratel-local/<name>:latest`.
+
 ## [0.6.0] - 2026-12-14
 
 ### Added
