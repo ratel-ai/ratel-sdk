@@ -104,8 +104,7 @@ The `ratel` CLI calls these routes with a project key (`Authorization: Bearer $R
 Push (`ratel push`):
 
 1. `POST /sandboxes/versions` with a `create-version.request`: the parsed `ratel.yaml`, the image
-   digest, the git commit (with `RATEL_PUSH_LOCAL_BRANCH=1`, also the checked-out local branch,
-   left out on a detached HEAD) and the
+   digest, the git commit (with the checked-out local branch, left out on a detached HEAD) and the
    SHA-256 and size of the tarball. 201 answers a
    `create-version.response` with the upload target. In a GitHub Actions job, `ratel push --ci`
    also sends, in `git`:

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+
+- `ratel push` always sends the checked-out local branch as `git.branch`. The `RATEL_PUSH_LOCAL_BRANCH` switch is removed.
+
 ### Added
 
 - `RATEL_PUSH_LOCAL_BRANCH=1` (opt-in, off by default): `ratel push` sends the checked-out local branch as `git.branch`, so Ratel can name the version by its branch. It sends no branch on a detached HEAD, and nothing of git outside a git checkout. With `--ci`, the branch of the job wins, as before. Ratel servers that do not read the branch ignore it. A later release removes the switch and always sends the branch.

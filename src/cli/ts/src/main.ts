@@ -45,9 +45,8 @@ Push the Docker image of an agent to Ratel, or run one input on this machine or 
 ratel.yaml holds the configuration of the agent (protocol/sandbox/v1).
 
 Environment:
-  RATEL_API_KEY            a project key of Ratel (push, run without --local)
-  RATEL_BASE_URL           the API root of your Ratel, with /api/v1 (required, but for connect)
-  RATEL_PUSH_LOCAL_BRANCH  1: push also sends the checked-out branch (off by default)
+  RATEL_API_KEY   a project key of Ratel (push, run without --local)
+  RATEL_BASE_URL  the API root of your Ratel, with /api/v1 (required, but for connect)
 
 connect gets a project key from Ratel and writes RATEL_API_KEY and RATEL_BASE_URL to .env (or
 --env-file), keeping its other lines, and adds the file to .gitignore. With a connect code from
@@ -56,8 +55,7 @@ CI or over SSH, prints an address and a code) and waits for the approval. It the
 trace and prints its link, and the link to the project's onboarding when Ratel gives one. It never
 prints the key. It asks the Ratel of --url, else of RATEL_BASE_URL, else ${DEFAULT_CONNECT_URL}.
 
-push sends the git commit of the folder; with RATEL_PUSH_LOCAL_BRANCH=1 (off by default, a
-temporary switch), also its checked-out branch (none on a detached HEAD).
+push sends the git commit of the folder and its checked-out branch (none on a detached HEAD).
 --ci, in a GitHub Actions job, also sends the repository, the branch of the job, the pull request,
 the base commit and the diff, so Ratel runs the evals the change touches.
 
