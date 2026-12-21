@@ -4,7 +4,6 @@
 
   <p>
     <a href="https://docs.ratel.sh">Docs</a> •
-    <a href="https://github.com/ratel-ai/skills">Skills</a> •
     <a href="https://app.slack.com/t/ratelclub/join/Wn5w68JcbVc">Slack</a>
   </p>
 
@@ -32,7 +31,7 @@ The SDK of Ratel, the continuous improvement platform for AI agents. It selects 
 - **Accuracy:** Models get worse as that context grows. Crowd it with tools, skills, and instructions a turn doesn't need and the model picks the wrong option and drifts off task.
 - **Ratel fixes both:** it indexes your tools and skills into a catalog the agent *progressively discloses*, searching for what each turn needs and injecting only the matching capabilities instead of loading everything up front. Constant grounding your agent always needs — a shop's address, a brand's voice — is registered as *facts* and pushed into context, re-injected only when it isn't already fresh in the transcript.
 
-Across local, open-source, and frontier model setups, Ratel cuts token usage and recovers accuracy lost to tool overload, with no vector DB required. Full results: [benchmark.ratel.sh](https://benchmark.ratel.sh)
+Across local, open-source, and frontier model setups, Ratel cuts token usage and recovers accuracy lost to tool overload, with no vector DB required.
 
 ## Quickstart
 
@@ -138,15 +137,6 @@ When your agent needs to act, it calls `search_capabilities`. Ratel searches sep
 The indexes use BM25 by default, the same algorithm behind most search engines, applied to each tool's name, description and argument names, and to skill names, descriptions, and tags. Retrieval is fast and deterministic. Semantic and hybrid ranking are opt-in per catalog or per call; SDK callers register (which embeds) and search dense indexes asynchronously, using either an in-process model or an OpenAI-compatible embedding endpoint.
 
 [Full docs](https://docs.ratel.sh)
-
-## Related projects
-
-Related open-source projects extend and validate this repository:
-
-| Project | Repo | What it is |
-|---|---|---|
-| **ratel-local** | [ratel-ai/ratel-mcp](https://github.com/ratel-ai/ratel-mcp) | The local distribution for your Coding Agents: Ratel in front of your MCP setup. |
-| **ratel-bench** | [ratel-ai/ratel-bench](https://github.com/ratel-ai/ratel-bench) | The benchmark harness behind [benchmark.ratel.sh](https://benchmark.ratel.sh). |
 
 ## Repo layout
 
