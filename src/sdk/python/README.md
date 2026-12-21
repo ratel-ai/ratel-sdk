@@ -5,7 +5,7 @@
   <p>
     <a href="https://docs.ratel.sh">Docs</a> •
     <a href="https://github.com/ratel-ai/ratel-sdk">GitHub</a> •
-    <a href="https://discord.gg/75vAPdjYqT">Discord</a>
+    <a href="https://app.slack.com/t/ratelclub/join/Wn5w68JcbVc">Slack</a>
   </p>
 
   <p>
