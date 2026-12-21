@@ -14,7 +14,7 @@ ratel run --input '{"message":"Where is order 42?"}'            # run it on Rate
 
 This CLI is `@ratel-ai/cli` from version 0.4.0. The versions 0.2.0 and lower (and `0.3.0-rc.1`,
 `0.3.0-rc.2`) are another tool, the MCP gateway CLI, with the same bin name `ratel`; they are
-deprecated. To keep that tool, install `@ratel-ai/cli@0.2.0`. The CLI needs Node.js 22 or later.
+deprecated and get no updates. The CLI needs Node.js 22 or later.
 
 You need Docker for `ratel push` and `ratel run --local`. You need a project key of Ratel for
 `ratel push` and `ratel run`: `ratel connect` writes one to `.env`.
@@ -105,8 +105,8 @@ ratel push [-f ratel.yaml] [--image ref] [--platform os/arch] [--no-wait] [--tim
 ```
 
 1. Reads and checks `ratel.yaml`, then checks Docker and `RATEL_API_KEY`.
-2. Builds the image with `docker build` (`--platform linux/amd64` by default), or takes `--image` or
-   `image.ref`.
+2. Builds the image `ratel-sandbox/<name>:latest` with `docker build` (`--platform linux/amd64` by
+   default), or takes `--image` or `image.ref`.
 3. Saves the image with `docker save` and gzip, and reads the git commit of the folder.
 4. Creates a version on Ratel with the parsed `ratel.yaml`, uploads the tarball and finalizes it.
 5. Waits until the version is `ready` or `failed` (default 900 s; `--no-wait` does not wait).

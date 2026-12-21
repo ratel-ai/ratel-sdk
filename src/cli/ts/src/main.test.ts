@@ -84,7 +84,7 @@ describe("ratel push", () => {
       "-f",
       join(file, "..", "Dockerfile"),
       "-t",
-      "ratel-local/support-agent:latest",
+      "ratel-sandbox/support-agent:latest",
       join(file, ".."),
     ]);
     const created = platform.json("/api/v1/sandboxes/versions") as {
@@ -97,7 +97,7 @@ describe("ratel push", () => {
     expect(created.image.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(created.bundle.bytes).toBeGreaterThan(0);
     const upload = platform.calls.find((c) => c.method === "PUT");
-    expect(upload?.body.toString()).toBe("tarball of ratel-local/support-agent:latest");
+    expect(upload?.body.toString()).toBe("tarball of ratel-sandbox/support-agent:latest");
     expect(upload?.headers.authorization).toBe("Bearer rtl_test");
 
     expect(out).toContain("support-agent: version v_1");
@@ -421,7 +421,7 @@ describe("ratel run --local (command mode)", () => {
     expect(code).toBe(0);
     const run = docker.calls.find((c) => c[0] === "run");
     expect(run).toEqual(expect.arrayContaining(["-i", "--rm", "--entrypoint", "node"]));
-    expect(run?.slice(-2)).toEqual(["ratel-local/command-agent:latest", "agent.mjs"]);
+    expect(run?.slice(-2)).toEqual(["ratel-sandbox/command-agent:latest", "agent.mjs"]);
     const doc = JSON.parse(out);
     expect(doc.mode).toBe("command");
     expect(doc.response).toEqual({ output: { got: { text: "hi" } } });
