@@ -103,7 +103,7 @@ function fullJitter(delayMs: number, random: () => number): number {
 }
 
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
-  if (value === null) return undefined;
+  if (value === null || value.trim() === "") return undefined;
   const seconds = Number(value);
   if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
   const timestamp = Date.parse(value);
