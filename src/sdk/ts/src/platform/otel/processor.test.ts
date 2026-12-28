@@ -1,5 +1,9 @@
-import { context, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
-import { BasicTracerProvider, InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";
+import { context, propagation, ROOT_CONTEXT, SpanStatusCode, trace } from "@opentelemetry/api";
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from "@opentelemetry/sdk-trace-base";
 import { COMMIT_ENV_VARS } from "@ratel-ai/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXPERIMENT_BAGGAGE_PREFIX, RatelSpanProcessor } from "./processor.js";
@@ -42,11 +46,11 @@ describe("RatelSpanProcessor — signal filtering", () => {
 
   it("drops the host's framework noise before it leaves the process", async () => {
     const exporter = new InMemorySpanExporter();
-    await emit(new RatelSpanProcessor({ exporter }), "ai.generateText");
+    await emit(new RatelSpanProcessor({ exporter }), "GET /health");
     expect(exporter.getFinishedSpans()).toHaveLength(0);
   });
 
-  it("forwards the AI SDK's chat and tool spans, not its wrappers or embeddings", async () => {
+  it("forwards the AI SDK's run, chat and tool spans, not its embeddings", async () => {
     const exporter = new InMemorySpanExporter();
     const processor = new RatelSpanProcessor({ exporter });
     const { provider, tracer } = hostProvider(processor);
@@ -56,6 +60,7 @@ describe("RatelSpanProcessor — signal filtering", () => {
     tracer.startSpan("ai.embed.doEmbed", { attributes: { "ai.model.id": "text-embed-3" } }).end();
     await provider.forceFlush();
     expect(exporter.getFinishedSpans().map((s) => s.name)).toEqual([
+      "ai.streamText",
       "ai.streamText.doStream",
       "ai.toolCall",
     ]);
@@ -83,6 +88,55 @@ describe("RatelSpanProcessor — signal filtering", () => {
     tracer.startSpan("ratel.search").end(); // would pass the default filter
     await provider.forceFlush();
     expect(exporter.getFinishedSpans().map((s) => s.name)).toEqual(["keep"]);
+  });
+});
+
+describe("RatelSpanProcessor — the AI SDK run span", () => {
+  const content = {
+    "ai.prompt": '{"messages":[]}',
+    "ai.prompt.messages": "[]",
+    "ai.schema": "{}",
+    "ai.request.headers.authorization": "secret",
+    "ai.response.text": "answer",
+    "ai.usage.inputTokens": 100,
+  };
+  const kept = {
+    "operation.name": "ai.streamText chat",
+    "ai.operationId": "ai.streamText",
+    "ai.model.id": "gpt-4",
+    "ai.settings.context.sessionId": "s-1",
+    "ai.telemetry.metadata.sessionId": "s-1",
+  };
+
+  it.each([
+    ["the default filter", undefined],
+    ["a filter that keeps every span", () => true],
+  ])("leaves without its content or usage, with %s", async (_, spanFilter) => {
+    const exporter = new InMemorySpanExporter();
+    const host = new InMemorySpanExporter();
+    const processor = new RatelSpanProcessor({ exporter, spanFilter });
+    const provider = new BasicTracerProvider({
+      spanProcessors: [processor, new SimpleSpanProcessor(host)],
+    });
+    const tracer = provider.getTracer("ai");
+    const run = tracer.startSpan("ai.streamText", { attributes: { ...content, ...kept } });
+    const ctx = trace.setSpan(ROOT_CONTEXT, run);
+    tracer.startSpan("ai.streamText.doStream", { attributes: content }, ctx).end();
+    run.setStatus({ code: SpanStatusCode.ERROR, message: "failed" });
+    run.end();
+    await provider.forceFlush();
+
+    const [model, sent] = exporter.getFinishedSpans();
+    const original = host.getFinishedSpans()[1];
+    expect(sent?.attributes).toEqual(kept);
+    // Still the parent of the model span, with its own times and status.
+    expect(model?.parentSpanContext?.spanId).toBe(sent?.spanContext().spanId);
+    expect(sent?.spanContext()).toEqual(original?.spanContext());
+    expect([sent?.startTime, sent?.endTime]).toEqual([original?.startTime, original?.endTime]);
+    expect(sent?.status).toEqual({ code: SpanStatusCode.ERROR, message: "failed" });
+    // The model span and the host's own copy keep everything.
+    expect(model?.attributes).toEqual(content);
+    expect(original?.attributes).toEqual({ ...content, ...kept });
   });
 });
 

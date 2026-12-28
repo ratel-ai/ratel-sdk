@@ -78,13 +78,13 @@ describe("Ratel Platform as a co-tenant on a host-owned provider", () => {
     // Emission is shared and lossless: the unfiltered sink sees the whole stream.
     expect(everything.getFinishedSpans()).toHaveLength(STREAM.length);
     // Delivery is per-destination: Ratel takes only the signal — plus the AI SDK's
-    // legacy chat/tool spans, which Platform normalizes into gen_ai.* on ingest. The
-    // `ai.generateText` wrapper (a duplicate of the prompt below it) and the embedding
-    // span (which Platform would read as a chat completion) both stay out.
+    // legacy run, chat and tool spans. The embedding span (which Platform would read as
+    // a chat completion) stays out.
     expect(platform.getFinishedSpans().map((s) => s.name)).toEqual([
       "ratel.search",
       "ratel.skill.load",
       "execute_tool lookup",
+      "ai.generateText",
       "ai.generateText.doGenerate",
       "ai.toolCall",
     ]);

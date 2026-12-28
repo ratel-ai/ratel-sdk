@@ -1672,28 +1672,27 @@ sugar over the standard batch processors and OTLP exporters — Platform default
 #### What gets sent
 
 The default filter forwards only signal-bearing spans: a `ratel.*` span name, or any attribute
-key under `gen_ai.*` / `ratel.*`. Your framework's wrapper noise (`ai.generateText`, HTTP
-auto-instrumentation) is dropped.
+key under `gen_ai.*` / `ratel.*`. Other spans, such as HTTP auto-instrumentation, are dropped.
 
 One narrow exception covers the Vercel AI SDK, whose telemetry predates the GenAI semconv and
-sits entirely under `ai.*` — spans Ratel Platform normalizes on ingest, so they are signal that
-simply doesn't say so in a key. `aiSdkSignalFilter` (exported, and composed into the default)
-admits exactly the `ai.toolCall` span and the **chat model** spans: an `ai.`-prefixed name
-containing `doGenerate` or `doStream` — `ai.generateText.doGenerate`, `ai.streamText.doStream`,
-`ai.generateObject.doGenerate`, `ai.streamObject.doStream`. Two things stay out, for two
-different reasons:
+sits under `ai.*`. `aiSdkSignalFilter` (exported, and composed into the default) admits:
 
-- The `ai.streamText` / `ai.generateText` **wrappers** duplicate the whole prompt of the model
-  span beneath them (~100 KB per call, so roughly double the egress), and Platform would read them
-  as a second anchor for the same LLM call and double-count its tokens.
-- `ai.embed.doEmbed`, `ai.embedMany.doEmbed`, and `ai.rerank.doRerank` are the **wrong
-  operation**: Platform stamps `gen_ai.operation.name = "chat"` on every model span it accepts, so
-  these would ingest as phantom chat completions with no messages and no tools.
+- The **run** spans: `ai.streamText`, `ai.generateText`, `ai.streamObject`, `ai.generateObject`. Each
+  is the parent of its model and tool spans and gives the run its end and its duration. They are sent
+  without the prompt, the response and the usage, which the model spans carry already. Your other
+  processors still get the complete span.
+- The **chat model** spans: an `ai.`-prefixed name containing `doGenerate` or `doStream`, such as
+  `ai.streamText.doStream`.
+- The `ai.toolCall` span.
+
+The embedding and rerank spans (`ai.embed`, `ai.embedMany`, `ai.rerank` and the spans under them) stay
+out: Platform stamps `gen_ai.operation.name = "chat"` on every model span it accepts, so these would
+ingest as phantom chat completions with no messages and no tools.
 
 **Emission and delivery are separate.** Every span reaches every processor on the provider
 intact; each destination's filter then decides independently. A span Ratel keeps may be dropped
 by your vendor's processor and vice versa — and nothing in the logs will say so. Override per
-instance with `spanFilter` (`() => true` forwards everything):
+instance with `spanFilter` (`() => true` forwards every span):
 
 ```ts
 new RatelSpanProcessor({ spanFilter: (span) => span.name.startsWith("ratel.") });

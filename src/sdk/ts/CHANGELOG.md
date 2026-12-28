@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Each prompt read records the prompt version it served.** `prompts.get` emits a `ratel.prompt.read` span, as a child of the active span, with `ratel.prompt.name`, `ratel.prompt.version` (the published version as a string; absent for a fallback) and `ratel.prompt.source` (`platform` or `fallback`). Ratel Platform reads them to know the prompt version of each run. The span never holds the prompt text or the variables, and the SDK never changes the active span.
   With an older `@ratel-ai/telemetry`, the SDK uses the same names.
 
+### Fixed
+
+- **A Vercel AI SDK run reaches Ratel with its own span.** The default filter of `RatelSpanProcessor` now forwards `ai.streamText`, `ai.generateText`, `ai.streamObject` and `ai.generateObject`, the parents of the model and tool spans. Before, the parent of these spans never arrived, and the run showed as incomplete, with a wrong duration in the list. The span is sent without the prompt, the response and the usage, also with your own `spanFilter`; your other processors get it complete. This applies to AI SDK 4 to 6 and to `LegacyOpenTelemetry` on AI SDK 7.
+
 ## [0.17.0] - 2026-12-09
 
 ### Added
