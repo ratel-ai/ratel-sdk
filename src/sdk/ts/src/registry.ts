@@ -171,6 +171,52 @@ export interface RegistryRankingOptions {
 }
 
 /**
+ * The native async operations one {@link ToolRegistry} has running. While one runs,
+ * a registry write such as `experimentalEnableAdaptiveRanking` refuses with
+ * "registry busy"; `onIdle` lets such a write run the moment they have all settled.
+ */
+class NativeActivity {
+  #running = 0;
+  #idleCallbacks: (() => void)[] = [];
+
+  /** Count `work` as running until it settles. Pass the native promise itself, so
+   * this registers its first reaction and runs before the caller's continuation. */
+  track<T>(work: Promise<T>): Promise<T> {
+    this.#running += 1;
+    const settle = (): void => {
+      this.#running -= 1;
+      if (this.#running > 0) return;
+      for (const callback of this.#idleCallbacks.splice(0)) {
+        try {
+          callback();
+        } catch {
+          // An idle callback cannot fail the operation that just settled.
+        }
+      }
+    };
+    work.then(settle, settle);
+    return work;
+  }
+
+  onIdle(callback: () => void): boolean {
+    if (this.#running === 0) return false;
+    this.#idleCallbacks.push(callback);
+    return true;
+  }
+}
+
+const activities = new WeakMap<ToolRegistry, NativeActivity>();
+
+/**
+ * @internal Run `callback` once every native async operation `registry` has running
+ * settles, ahead of the code awaiting them. Returns `false`, keeping nothing, when
+ * none is running. Not exported from the package entry points.
+ */
+export function onToolRegistryIdle(registry: ToolRegistry, callback: () => void): boolean {
+  return activities.get(registry)?.onIdle(callback) ?? false;
+}
+
+/**
  * Typed facade over the native tool registry: metadata-only indexing and
  * retrieval, with the SDK's public embedding config and an async, batch-aware
  * `register`. {@link ToolCatalog} layers executors, OTel spans, and defaults
@@ -191,6 +237,7 @@ export class ToolRegistry {
   private readonly eager: boolean;
   private readonly emittedDefinitionHashes = new Map<string, string>();
   private useDefinitionOverrides = false;
+  readonly #activity = new NativeActivity();
 
   /**
    * Create a registry with an optional embedding model and retrieval method.
@@ -216,6 +263,7 @@ export class ToolRegistry {
     ranking: RegistryRankingOptions = {},
   ) {
     this.native = new NativeToolRegistry(toNativeEmbedding(embedding));
+    activities.set(this, this.#activity);
     this.eager = usesDense(method, ranking.reranker);
     if (experimentalDenseWeight !== undefined) {
       this.native.setExperimentalDenseWeight(experimentalDenseWeight);
@@ -277,7 +325,7 @@ export class ToolRegistry {
   async buildDense(): Promise<void> {
     if (!this.eager) return;
     try {
-      await this.native.buildEmbeddings();
+      await this.#activity.track(this.native.buildEmbeddings());
     } catch (error) {
       throw mapEmbedderError(error);
     }
@@ -298,7 +346,7 @@ export class ToolRegistry {
    */
   async experimentalBuildEmbeddingArtifact(): Promise<Buffer> {
     try {
-      return await this.native.buildEmbeddingArtifact();
+      return await this.#activity.track(this.native.buildEmbeddingArtifact());
     } catch (error) {
       throw mapArtifactBuildError(error);
     }
@@ -315,7 +363,7 @@ export class ToolRegistry {
     onMiss: "error" | "embed",
   ): Promise<void> {
     try {
-      await this.native.warmEmbeddingsFromArtifact(bytes, onMiss);
+      await this.#activity.track(this.native.warmEmbeddingsFromArtifact(bytes, onMiss));
     } catch (error) {
       throw mapArtifactWarmError(error);
     }
@@ -377,13 +425,15 @@ export class ToolRegistry {
       if (usesDense(method, reranker) && this.#rebuildOnModelChange) {
         await this.#maybeRebuildOnModelChange();
       }
-      return await this.native.searchWithOptionsAsync(
-        query,
-        topK,
-        origin,
-        method,
-        reranker,
-        withTurnContext(projection),
+      return await this.#activity.track(
+        this.native.searchWithOptionsAsync(
+          query,
+          topK,
+          origin,
+          method,
+          reranker,
+          withTurnContext(projection),
+        ),
       );
     } catch (error) {
       throw mapEmbedderError(error);
@@ -411,8 +461,17 @@ export class ToolRegistry {
       if (usesDense(search.method) && this.#rebuildOnModelChange) {
         await this.#maybeRebuildOnModelChange();
       }
+      // Only stage 1 runs natively; the caller's rerankerFn holds no registry lock.
+      const native = this.native;
+      const ranking = {
+        rankCandidates: () => native.rankCandidates(),
+        completeCustomSearch: native.completeCustomSearch.bind(native),
+        stageOneAsync: (...args: Parameters<NativeToolRegistry["stageOneAsync"]>) =>
+          this.#activity.track(native.stageOneAsync(...args)),
+        completeRerank: native.completeRerank.bind(native),
+      };
       return customRerank(
-        this.native,
+        ranking,
         "tool",
         search.rerankerFn,
         query,
@@ -567,7 +626,7 @@ export class ToolRegistry {
    */
   async experimentalRebuildIntentGraph(): Promise<void> {
     try {
-      await this.native.rebuildIntentGraph();
+      await this.#activity.track(this.native.rebuildIntentGraph());
     } catch (error) {
       throw mapEmbedderError(error);
     }
@@ -607,7 +666,7 @@ export class ToolRegistry {
   ): Promise<IntentGraph> {
     let json: string;
     try {
-      json = await this.native.buildIntentGraph(jsonl, options);
+      json = await this.#activity.track(this.native.buildIntentGraph(jsonl, options));
     } catch (error) {
       throw mapEmbedderError(error);
     }
