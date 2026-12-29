@@ -88,6 +88,17 @@ async def test_retries_transient_statuses_and_returns_the_success() -> None:
     assert sleeps.seconds == [0.25, 0.5]
 
 
+async def test_a_final_attempt_with_no_response_does_not_return_an_earlier_one() -> None:
+    request = _Responder(503, ConnectionError("connection reset"))
+
+    response = await request_with_retry(
+        request, create_retry_config(RetryOptions(max_attempts=2)), _Sleeps()
+    )
+
+    assert response is None
+    assert request.calls == 2
+
+
 async def test_honors_retry_after_seconds_without_jitter() -> None:
     request = _Responder(429, 200, headers={"retry-after": "2"})
     sleeps = _Sleeps()
