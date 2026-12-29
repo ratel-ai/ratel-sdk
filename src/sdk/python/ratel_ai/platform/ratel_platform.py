@@ -18,12 +18,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
-import warnings
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, Union
 
+from ._graph_adoption import GraphAdoption, warn_intent_graph_failure
 from .config import resolve_platform_config
 from .errors import PlatformError
 from .runtime.agent_config import (
@@ -271,6 +271,7 @@ class RatelPlatformRuntime:
         self._host = _PlatformHost(self._held, runtime)
         self._attachment: RuntimeAttachment | PlatformDefinitionsRuntimeAttachment | None = None
         self._intent_graph: asyncio.Task[IntentGraphSync | None] | None = None
+        self._adoption = GraphAdoption(self._rank, self._on_registry_idle)
         self._verifier: RuntimeEventsPublisher | None = None
         self._started = False
         self._closing: asyncio.Future[None] | None = None
@@ -302,7 +303,7 @@ class RatelPlatformRuntime:
         self._start()
         await _settled(
             platform_definitions_ready(self._host),
-            self._intent_graph_loaded(),
+            self._intent_graph_adopted(),
             self.experimental_agent_config.ready(),
         )
 
@@ -320,6 +321,8 @@ class RatelPlatformRuntime:
     async def close(self) -> None:
         """Flush, then stop each Platform feature of this runtime. Idempotent. Never raises."""
         self._start()
+        # Stop a waiting graph first, so shutdown never waits for a busy registry.
+        self._adoption.close()
         if self._closing is None:
             self._closing = asyncio.ensure_future(self._close_once())
         await asyncio.shield(self._closing)
@@ -367,22 +370,13 @@ class RatelPlatformRuntime:
 
         The tool catalog ranks with each graph Platform replaces it with too. A sync
         that cannot start warns one time and leaves ranking as it was (fail-open).
+        A graph that the catalog refuses does not stop the sync.
         """
         tuning = _tuning(self._options.get("intent_graph")) or {}
-        consume = tuning.get("mode") == "consume"
         on_replaced = tuning.get("on_replaced")
-        catalog = self._runtime.tools.catalog
-
-        def rank(graph: IntentGraph) -> None:
-            if consume:
-                catalog.experimental_enable_adaptive_ranking(
-                    graph, learn=False, graph_key="platform"
-                )
-            else:
-                catalog.experimental_enable_adaptive_ranking(graph)
 
         def replaced(graph: IntentGraph) -> None:
-            rank(graph)
+            self._adoption.adopt(graph)
             if on_replaced is not None:
                 on_replaced(graph)
 
@@ -391,14 +385,29 @@ class RatelPlatformRuntime:
         try:
             sync = await attach_intent_graph_sync(self._host, **options)
             if sync.status != "disabled":
-                rank(sync.graph)
+                self._adoption.adopt(sync.graph)
             return sync
         except Exception as error:
-            _warn_intent_graph_failure(error)
+            warn_intent_graph_failure("intent graph sync did not start", error)
             return None
         finally:
             if self._held is not None:
                 self._held.release()
+
+    def _rank(self, graph: IntentGraph) -> None:
+        catalog = self._runtime.tools.catalog
+        if (_tuning(self._options.get("intent_graph")) or {}).get("mode") == "consume":
+            catalog.experimental_enable_adaptive_ranking(graph, learn=False, graph_key="platform")
+        else:
+            catalog.experimental_enable_adaptive_ranking(graph)
+
+    def _on_registry_idle(self, callback: Callable[[], None]) -> bool:
+        return self._runtime.tools.catalog._on_registry_idle(callback)
+
+    async def _intent_graph_adopted(self) -> None:
+        """Wait until the tool catalog ranks with the first graph, or gave up on it."""
+        await self._intent_graph_loaded()
+        await self._adoption.settled()
 
     async def _intent_graph_loaded(self) -> IntentGraphSync | None:
         if self._intent_graph is None:
@@ -585,15 +594,6 @@ def _tuning(option: Any) -> Any:
     if option is None or option is False:
         return None
     return option if isinstance(option, dict) else {}
-
-
-def _warn_intent_graph_failure(error: BaseException) -> None:
-    with contextlib.suppress(Exception):
-        warnings.warn(
-            f"[ratel-platform] intent graph sync did not start: {error}",
-            RuntimeWarning,
-            stacklevel=2,
-        )
 
 
 async def _settled(*awaitables: Awaitable[Any] | None) -> None:

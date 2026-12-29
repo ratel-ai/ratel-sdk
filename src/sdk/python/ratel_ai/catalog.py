@@ -8,6 +8,7 @@ layers executable handlers on top and emits the same trace events the TS SDK doe
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import inspect
 import json
@@ -679,6 +680,7 @@ class ToolRegistry:
         self._dense_gate = threading.Lock()
         self._dense_state = threading.Lock()
         self._dense_pending = 0
+        self._idle_callbacks: list[Callable[[], None]] = []
         # Builds scheduled by `register` but not yet driven to completion. Bumped
         # synchronously so a *forgotten* `await register(...)` leaves it > 0; the
         # dense search path reads it to fail loudly instead of ranking an empty
@@ -1272,6 +1274,25 @@ class ToolRegistry:
     def _finish_dense(self) -> None:
         with self._dense_state:
             self._dense_pending -= 1
+            if self._dense_pending:
+                return
+            callbacks, self._idle_callbacks = self._idle_callbacks, []
+        for callback in callbacks:
+            with contextlib.suppress(Exception):
+                # An idle callback cannot fail the operation that just settled.
+                callback()
+
+    def _on_idle(self, callback: Callable[[], None]) -> bool:
+        """Run ``callback`` when the dense operations in flight settle.
+
+        It runs before the code that awaits them resumes. Returns `False`, and keeps
+        nothing, when no operation is in flight.
+        """
+        with self._dense_state:
+            if not self._dense_pending:
+                return False
+            self._idle_callbacks.append(callback)
+            return True
 
     def _register_items(self, tools: Iterable[Tool], emit_definitions: bool = True) -> None:
         tools = list(tools)
@@ -1802,6 +1823,10 @@ class ToolCatalog:
     def experimental_enable_catalog_definitions(self) -> None:
         """Enable experimental complete catalog-definition events."""
         self._registry.experimental_enable_catalog_definitions()
+
+    def _on_registry_idle(self, callback: Callable[[], None]) -> bool:
+        """Run ``callback`` when a write refused as "registry busy" can run (internal)."""
+        return self._registry._on_idle(callback)
 
     def experimental_enable_adaptive_ranking(
         self,

@@ -91,12 +91,15 @@ async def request_with_retry(
         clock: The clock that resolves an HTTP-date ``Retry-After``.
 
     Returns:
-        The first success or terminal response, the last transient response
-        after the last attempt, or `None` when no attempt got a response.
+        The first success or terminal response, the transient response
+        of the last attempt, or `None` when the last attempt got no response.
     """
     response: PlatformResponse | None = None
     for attempt in range(retry.max_attempts):
         retry_after_ms: float | None = None
+        # A response belongs to one attempt. If the next request gets none, the
+        # caller must see a network failure, not the earlier HTTP response.
+        response = None
         try:
             response = await request()
             if _is_success(response.status) or _is_terminal(response.status):
