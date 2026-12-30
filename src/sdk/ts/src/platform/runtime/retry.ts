@@ -26,6 +26,9 @@ export async function requestWithRetry(
   let response: Response | undefined;
   for (let attempt = 0; attempt < retry.maxAttempts; attempt += 1) {
     let retryAfterMs: number | undefined;
+    // A response belongs to one attempt. If the next request fails before
+    // receiving headers, the caller must see a network failure, not stale HTTP.
+    response = undefined;
     try {
       response = await request();
       if (response.ok || isTerminalStatus(response.status)) return response;
@@ -103,7 +106,7 @@ function fullJitter(delayMs: number, random: () => number): number {
 }
 
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
-  if (value === null) return undefined;
+  if (value === null || value.trim() === "") return undefined;
   const seconds = Number(value);
   if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
   const timestamp = Date.parse(value);

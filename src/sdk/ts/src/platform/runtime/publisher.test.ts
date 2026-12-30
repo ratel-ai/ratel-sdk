@@ -235,6 +235,35 @@ describe("RuntimeEventsPublisher", () => {
     ]);
   });
 
+  it("reports a final network failure after an earlier retryable HTTP response", async () => {
+    const rejected: Array<{ eventId: string | null; reason: string }> = [];
+    const deliveryStatus = new DeliveryStatus({ warnOnFailure: false });
+    const fetchImpl = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new Error("connection reset")) as typeof fetch;
+    const publisher = new RuntimeEventsPublisher({
+      apiKey: "rtl_test",
+      fetch: fetchImpl,
+      retry: { maxAttempts: 2 },
+      sleep: async () => {},
+      deliveryStatus,
+      onRejected: (items) => rejected.push(...items),
+    });
+
+    publisher.publish(EVENT);
+    await publisher.flush();
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(deliveryStatus.snapshot().events.lastOutcome).toMatchObject({
+      kind: "network",
+      status: null,
+    });
+    expect(rejected).toEqual([
+      { eventId: EVENT.event_id, reason: "batch delivery failed after retries" },
+    ]);
+  });
+
   it("does not retry a successful response without a JSON body", async () => {
     let requests = 0;
     const publisher = new RuntimeEventsPublisher({

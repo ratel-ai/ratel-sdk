@@ -217,6 +217,31 @@ async def test_exhausted_retries_drop_the_batch_and_report_it(mock: MockPlatform
     await publisher.close()
 
 
+async def test_a_final_network_failure_is_not_reported_as_an_earlier_http_status(
+    mock: MockPlatform,
+) -> None:
+    rejections = _Rejections()
+    status = DeliveryStatus(warn_on_failure=False)
+    publisher = _publisher(
+        mock,
+        on_rejected=rejections,
+        delivery_status=status,
+        retry=RetryOptions(max_attempts=2),
+    )
+    mock.script_responses("POST", "/events", 503, ConnectionError("connection reset"))
+
+    publisher.publish(_event(1))
+    await publisher.flush()
+
+    assert [item.reason for item in rejections.calls[0]] == ["batch delivery failed after retries"]
+    assert status.snapshot()["events"]["last_outcome"] == {
+        "kind": "network",
+        "status": None,
+        "message": "request failed before reaching Ratel Platform",
+    }
+    await publisher.close()
+
+
 async def test_platform_rejects_in_an_accepted_body_reach_on_rejected(mock: MockPlatform) -> None:
     rejections = _Rejections()
     status = DeliveryStatus(warn_on_failure=False)
