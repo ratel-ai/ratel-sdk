@@ -4,7 +4,8 @@ The decision-model rankers behind [`@ratel-ai/rankers-plugin`](../ts/README.md) 
 
 A vendor is a `ChoiceBackend`, which supplies its endpoint, key variable and request shape. `ChoiceRanker<B>` drives any backend and owns everything else:
 
-- reading the key at call time
+- reading the key at call time; a server on this computer needs none, unless its variable is named
+- the HTTP client, which never sends a request for this computer through a proxy (`is_this_computer` in `src/choice.rs` decides this and the key rule)
 - the per-question limits (150 options, 80,000 characters)
 - the parallel tournament for larger candidate sets
 - dropping near-zero picks

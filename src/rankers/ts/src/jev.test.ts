@@ -242,4 +242,36 @@ describe("ratelJevPlugin", () => {
     });
     expect(mock.seen).toHaveLength(0);
   });
+
+  describe("with a local server and no key", () => {
+    const saved = { key: process.env.TYPESAFE_API_KEY, proxy: process.env.ALL_PROXY };
+    beforeAll(() => {
+      delete process.env.TYPESAFE_API_KEY;
+      // Nothing listens there: a request that went through it would fail.
+      process.env.ALL_PROXY = "http://127.0.0.1:9";
+    });
+    afterAll(() => {
+      restoreEnv("TYPESAFE_API_KEY", saved.key);
+      restoreEnv("ALL_PROXY", saved.proxy);
+    });
+
+    it("ranks and reranks with no authorization header and no proxy", async () => {
+      mock.reset();
+      const local = ratelJevPlugin({ url: mock.url });
+      for (const options of [
+        { method: "custom", retrieveFn: local.retrieve },
+        { method: "bm25", rerankerFn: local.rerank },
+      ] as const) {
+        const catalog = new ToolCatalog(options);
+        await catalog.register(TOOLS);
+        expect(await catalog.searchAsync("a file from disk", 2)).toHaveLength(2);
+      }
+      expect(mock.seen.map((r) => r.authorization)).toEqual([undefined, undefined]);
+    });
+  });
 });
+
+function restoreEnv(name: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+}

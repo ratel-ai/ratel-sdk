@@ -227,6 +227,18 @@ async def test_an_unset_key_fails_before_any_request(mock: MockJev) -> None:
     assert mock.seen == []
 
 
+async def test_a_local_server_needs_no_key_and_no_proxy(
+    mock: MockJev, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    # Nothing listens there: a request that went through it would fail.
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:9")
+    catalog = ToolCatalog(method="custom", retrieve_fn=ratel_jev_plugin(url=mock.url).retrieve)
+    await catalog.register(TOOLS)
+    assert len(await catalog.search_async("q", 2)) == 2
+    assert [r["authorization"] for r in mock.seen] == [None]
+
+
 async def test_the_native_error_is_the_cause_and_names_jev(mock: MockJev) -> None:
     mock.reply(401, {"error": {"message": "bad key"}})
     catalog = ToolCatalog(method="custom", retrieve_fn=_jev(mock).retrieve)

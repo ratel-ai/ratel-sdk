@@ -12,7 +12,7 @@ import { warnOpenAIDecisionBetaOnce } from "./experimental-warning.js";
 export interface OpenAIDecisionPluginConfig {
   /** Base URL (a proxy, tests); `/v1/decisions` is appended. Default `https://api.openai.com`. */
   url?: string;
-  /** Name of the environment variable holding the OpenAI key, read at call time. Default `OPENAI_API_KEY`. */
+  /** Name of the environment variable holding the OpenAI key, read at call time. Default `OPENAI_API_KEY`. With a `url` of this computer the default variable may be unset: the request then carries no key. */
   apiKeyEnv?: string;
   /** Decisions model. Default `"gpt-6-luna"`, the only one the beta supports. */
   model?: string;
@@ -20,9 +20,9 @@ export interface OpenAIDecisionPluginConfig {
 
 /**
  * OpenAI's Decisions API as a ranker or reranker (ADR-0027), for tools and
- * skills. The query and each candidate's searchable text are sent to OpenAI;
- * every failure throws a `RetrieverError` whose `transient` flag decides
- * whether a reranker falls back to the first stage's order. A refusal by the
+ * skills. The query and each candidate's searchable text are sent to OpenAI,
+ * or to `url`; every failure throws a `RetrieverError` whose `transient` flag
+ * decides whether a reranker falls back to the first stage's order. A refusal by the
  * model is `code: "Refused"`, transient.
  *
  * The Decisions API is in public beta: making the first plugin prints a

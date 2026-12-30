@@ -11,6 +11,7 @@ configurable-adaptive-ranking-ts/ Seed an intent graph from a baseline capture, 
 configurable-adaptive-ranking-python/ Seeding — the Python mirror
 jev-retriever-ts/ Jev as a retriever and reranker through retrieveFn / rerankerFn (TS)
 jev-retriever-python/ Jev retriever and reranker — the Python mirror
+local-decision-model-ts/ Open-weight decision models on this computer as rerankers, compared on 106 requests (TS)
 openai-decision-retriever-ts/ OpenAI's Decisions API (beta) as a retriever and reranker (TS)
 openai-decision-retriever-python/ OpenAI Decisions retriever and reranker — the Python mirror
 s3-support-adaptive-ranking/ Live S3 intent graph storage smoke test (real AWS, manual-only) (TS)
