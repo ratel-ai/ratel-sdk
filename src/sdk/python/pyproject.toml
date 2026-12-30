@@ -45,7 +45,7 @@ mcp = ["mcp>=1.0; python_version >= '3.10'"]
 otlp = ["ratel-ai-telemetry[otlp]>=0.6.0"]
 dev = [
     "pytest>=8.0",
-    "pytest-asyncio>=0.24",
+    "pytest-asyncio>=1.5.0",
     "ruff>=0.6",
     "mypy>=1.11",
     "maturin>=1.9.3,<2.0",
