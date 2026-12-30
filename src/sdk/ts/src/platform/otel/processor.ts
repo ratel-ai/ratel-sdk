@@ -37,7 +37,12 @@ import {
 import { VCS_REF_HEAD_REVISION } from "@ratel-ai/telemetry";
 import { commitFromEnv } from "./commit.js";
 import { type RatelOtlpOptions, resolveOtlpConfig } from "./config.js";
-import { ratelSignalFilter, type SpanFilter } from "./filters.js";
+import {
+  isAiSdkRunSpan,
+  ratelSignalFilter,
+  type SpanFilter,
+  withoutRunContent,
+} from "./filters.js";
 
 /**
  * Baggage keys under this prefix are copied onto every span as attributes at
@@ -53,7 +58,10 @@ export interface RatelSpanProcessorOptions extends RatelOtlpOptions {
    * place while telemetry is off.
    */
   enabled?: boolean;
-  /** Override {@link ratelSignalFilter}; `() => true` forwards every span. */
+  /**
+   * Override {@link ratelSignalFilter}; `() => true` forwards every span. With any filter,
+   * a run span of the Vercel AI SDK (`ai.streamText`, …) is sent without its content.
+   */
   spanFilter?: SpanFilter;
   /**
    * Replace the default OTLP exporter — for tests, proxies, or a transport of your
@@ -94,7 +102,7 @@ export class RatelSpanProcessor implements SpanProcessor {
     if (!this.inner) return;
     copyExperimentBaggage(span, parentContext);
     // Every span, not only the root: the signal filter drops a host's root span (an
-    // `ai.streamText` wrapper), and Ratel reads the commit from the spans it receives.
+    // HTTP request), and Ratel reads the commit from the spans it receives.
     // A commit the host set on the span wins.
     if (this.commit && span.attributes[VCS_REF_HEAD_REVISION] === undefined) {
       span.setAttribute(VCS_REF_HEAD_REVISION, this.commit);
@@ -104,7 +112,8 @@ export class RatelSpanProcessor implements SpanProcessor {
 
   onEnd(span: ReadableSpan): void {
     if (!this.inner) return;
-    if (this.spanFilter(span)) this.inner.onEnd(span);
+    if (!this.spanFilter(span)) return;
+    this.inner.onEnd(isAiSdkRunSpan(span) ? withoutRunContent(span) : span);
   }
 
   forceFlush(): Promise<void> {

@@ -27,13 +27,13 @@ describe("ratelSignalFilter", () => {
     expect(ratelSignalFilter(span("POST /invoke", { "ratel.origin": "catalog" }))).toBe(true);
   });
 
-  it("drops the host framework's wrapper noise", () => {
-    expect(ratelSignalFilter(span("ai.generateText"))).toBe(false);
-    expect(ratelSignalFilter(span("ai.streamText", { "ai.prompt.messages": "[…]" }))).toBe(false);
+  it("drops the host framework's noise", () => {
+    expect(ratelSignalFilter(span("ai.embed"))).toBe(false);
     expect(ratelSignalFilter(span("GET /health", { "http.method": "GET" }))).toBe(false);
   });
 
-  it("keeps the AI SDK's legacy ai.* chat and tool spans for Platform to normalize", () => {
+  it("keeps the AI SDK's legacy ai.* run, chat and tool spans", () => {
+    expect(ratelSignalFilter(span("ai.streamText", { "ai.model.id": "gpt-4" }))).toBe(true);
     expect(ratelSignalFilter(span("ai.toolCall", { "ai.toolCall.name": "lookup" }))).toBe(true);
     expect(ratelSignalFilter(span("ai.streamText.doStream", { "ai.model.id": "gpt-4" }))).toBe(
       true,
@@ -46,6 +46,8 @@ describe("ratelSignalFilter", () => {
   it("still drops the AI SDK's embedding and rerank spans", () => {
     // Platform stamps gen_ai.operation.name = "chat" on every model span it accepts;
     // these would land as phantom chat completions with no messages.
+    expect(ratelSignalFilter(span("ai.embedMany"))).toBe(false);
+    expect(ratelSignalFilter(span("ai.rerank"))).toBe(false);
     expect(ratelSignalFilter(span("ai.embed.doEmbed", { "ai.model.id": "text-embed-3" }))).toBe(
       false,
     );
@@ -88,12 +90,11 @@ describe("aiSdkSignalFilter", () => {
     expect(aiSdkSignalFilter(span("ai.streamObject.doStream"))).toBe(true);
   });
 
-  it("rejects the wrapper spans that duplicate the model span's prompt", () => {
-    expect(aiSdkSignalFilter(span("ai.streamText"))).toBe(false);
-    expect(aiSdkSignalFilter(span("ai.generateText"))).toBe(false);
-    expect(aiSdkSignalFilter(span("ai.generateObject"))).toBe(false);
-    expect(aiSdkSignalFilter(span("ai.streamObject"))).toBe(false);
-    expect(aiSdkSignalFilter(span("ai.embed"))).toBe(false);
+  it("admits the run span above the model and tool spans", () => {
+    expect(aiSdkSignalFilter(span("ai.streamText"))).toBe(true);
+    expect(aiSdkSignalFilter(span("ai.generateText"))).toBe(true);
+    expect(aiSdkSignalFilter(span("ai.generateObject"))).toBe(true);
+    expect(aiSdkSignalFilter(span("ai.streamObject"))).toBe(true);
   });
 
   it("rejects embedding and rerank spans — wrong operation, not wrong shape", () => {
@@ -113,7 +114,8 @@ describe("aiSdkSignalFilter", () => {
   });
 
   it("reads only the span name — attributes never opt a span in here", () => {
-    expect(aiSdkSignalFilter(span("ai.streamText", { "ai.prompt.messages": "[…]" }))).toBe(false);
+    expect(aiSdkSignalFilter(span("ai.embed", { "ai.model.id": "text-embed-3" }))).toBe(false);
+    expect(aiSdkSignalFilter(span("ai.streamText.other"))).toBe(false);
     expect(aiSdkSignalFilter(span("ai.toolCall.result"))).toBe(false);
   });
 
