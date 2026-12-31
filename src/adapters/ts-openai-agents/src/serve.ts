@@ -1,11 +1,4 @@
-import {
-  Agent,
-  type FunctionTool,
-  getGlobalTraceProvider,
-  Handoff,
-  run,
-  type ToolExecuteArgument,
-} from "@openai/agents";
+import { Agent, type FunctionTool, Handoff, run, type ToolExecuteArgument } from "@openai/agents";
 import { ToolCallError } from "@ratel-ai/sdk/serve";
 import {
   type AgentMessage,
@@ -129,15 +122,10 @@ export function serve(
         });
       }
       return result.finalOutput;
+      // The core knows the trace provider of the OpenAI Agents SDK, and its SIGTERM handler.
     },
-    { ...rest, stopFramework },
+    { ...rest, framework: {} },
   );
-}
-
-// The SIGTERM handler of the OpenAI Agents SDK sends its traces, then exits only when no other
-// handler is there.
-function stopFramework(): Promise<void> {
-  return getGlobalTraceProvider().shutdown();
 }
 
 /** Options of {@link withRatel}. */

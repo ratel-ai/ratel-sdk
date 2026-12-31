@@ -1,56 +1,62 @@
-// The end of an image: a real process with serve(agent) and a real SIGTERM. The OpenAI Agents SDK has
-// a SIGTERM handler too, and the interval is an open handle, as a database pool is.
-import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
+// The end of an image: a real process, a real SIGTERM, and the trace exporter of the OpenAI Agents
+// SDK, which sends to a local receiver.
 import { afterEach, expect, it } from "vitest";
+import {
+  cleanUp,
+  DONE_MS,
+  receiver,
+  startAgent,
+} from "../../../sdk/ts/src/test-support/agent-process.js";
 
-const SERVE = new URL("./serve.ts", import.meta.url).href;
-const SOURCES = new URL("../../../sdk/ts/src/test-support/ts-source.mjs", import.meta.url).href;
+afterEach(cleanUp);
 
-let child: ChildProcess | undefined;
-afterEach(() => {
-  child?.kill("SIGKILL");
-});
-
-async function stop(appHandler: string) {
-  const entry = `
-    const { Agent } = await import("@openai/agents");
-    const { serve } = await import(${JSON.stringify(SERVE)});
-    ${appHandler}
-    await serve(new Agent({ name: "support" }), { port: 0, host: "127.0.0.1" });
-    const pool = setInterval(() => {}, 1000);
-    console.log("ready");`;
-  const args = ["--import", SOURCES, "--input-type=module", "-e", entry];
-  const running = spawn(process.execPath, args, {
-    cwd: fileURLToPath(new URL("..", import.meta.url)),
-    stdio: ["ignore", "pipe", "inherit"],
+const ENTRY = `
+import { Agent, BatchTraceProcessor, OpenAITracingExporter, setTraceProcessors, Usage } from "@openai/agents";
+import { serve } from ${JSON.stringify(new URL("./serve.ts", import.meta.url).href)};
+const exporter = new OpenAITracingExporter({ endpoint: process.env.TRACES_URL, apiKey: "test" });
+setTraceProcessors([new BatchTraceProcessor(exporter)]);
+const model = {
+  async getResponse() {
+    const content = [{ type: "output_text", text: "Hello." }];
+    return { usage: new Usage(), output: [{ type: "message", role: "assistant", status: "completed", content }] };
+  },
+};
+const pool = setInterval(() => {}, 1000); // an open handle, as a database pool is
+if (process.env.APP_HANDLER) {
+  process.once("SIGTERM", async () => {
+    await new Promise((done) => setTimeout(done, 1500));
+    clearInterval(pool);
+    console.log("app handler done");
   });
-  child = running;
-  let out = "";
-  running.stdout.on("data", (chunk) => {
-    out += chunk;
+}
+const { port } = await serve(new Agent({ name: "support", model }), { port: 0, host: "127.0.0.1" });
+console.log("port " + port);
+`;
+
+async function runAndStop(env: Record<string, string>) {
+  const traces = await receiver();
+  const { run, stop } = await startAgent({
+    entry: ENTRY,
+    cwd: new URL("..", import.meta.url),
+    env: {
+      TRACES_URL: traces.url,
+      OPENAI_AGENTS_DISABLE_TRACING: "0",
+      NODE_ENV: "production",
+      ...env,
+    },
   });
-  await once(running.stdout, "data");
-  const start = performance.now();
-  running.kill("SIGTERM");
-  const [code] = await once(running, "close");
-  return { code, out, ms: performance.now() - start };
+  expect((await run()).status).toBe(200);
+  const end = await stop();
+  expect(end).toMatchObject({ code: 0, signal: null });
+  expect(end.ms).toBeLessThan(DONE_MS);
+  expect(traces.text()).toContain('"object":"trace"');
+  return end;
 }
 
-it("ends the process on SIGTERM, with no wait for the handler of the framework", async () => {
-  const end = await stop("");
-  expect(end.code).toBe(0);
-  expect(end.ms).toBeLessThan(3500);
+it("sends the trace of the run, and ends the process on SIGTERM", async () => {
+  await runAndStop({});
 }, 30_000);
 
 it("lets the handler of the app run to its end", async () => {
-  const end = await stop(`process.once("SIGTERM", async () => {
-    await new Promise((done) => setTimeout(done, 300));
-    clearInterval(pool);
-    console.log("app handler done");
-  });`);
-  expect(end.code).toBe(0);
-  expect(end.out).toContain("app handler done");
-  expect(end.ms).toBeLessThan(3500);
+  expect((await runAndStop({ APP_HANDLER: "1" })).out).toContain("app handler done");
 }, 30_000);

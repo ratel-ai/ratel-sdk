@@ -24,7 +24,7 @@ await serve(createReactAgent({ llm, tools }), {
 });
 ```
 
-- **`serve(graph, options)`** takes a compiled graph. Each run calls `graph.invoke({ messages })` with the run's messages; the output is the content of the last message. Options: `fakes`, `port` (default `$PORT`, else 8080), `host`.
+- **`serve(graph, options)`** takes a compiled graph. Each run calls `graph.invoke({ messages })` with the run's messages; the output is the content of the last message. Options: `fakes`, `port` (default `$PORT`, else 8080), `host`. After each run, it waits for the LangSmith traces of the run.
 - **`withRatel(tools, { agent })`** wraps a list of LangChain tools (`tool(fn, …)`, `DynamicStructuredTool`, a `StructuredTool` class, tools of `@langchain/mcp-adapters`) and keeps each one's class. The schema still checks the input first. The tools go in the agent's catalog at the first call of one of them, and again when it changes. Outside a run, the tools run as before.
 - **`fake(tool, fn)`** answers a tool in mode `simulated`, typed from the tool's `schema` and what it returns. `fake("name", fn)` fakes a tool by its name.
 

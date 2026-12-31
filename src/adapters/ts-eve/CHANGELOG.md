@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
-- On SIGTERM, the container ends after eve sent its spans. Before, the adapter ended at once, and eve ended with it.
+- In a run container of Ratel, the container ends after eve sent its spans on SIGTERM. Before, the adapter ended at once, and eve ended with it.
 
 ## [0.1.1] - 2026-12-10
 

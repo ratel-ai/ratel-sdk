@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
-- On SIGTERM, `serve` also sends the spans of the global OpenTelemetry providers before the process ends, with an `@ratel-ai/sdk` whose `serve` handles SIGTERM.
+- In a run container of Ratel, `serve` also sends the spans of the global OpenTelemetry providers on SIGTERM before the process ends, with an `@ratel-ai/sdk` that supports it.
 
 ## [0.1.1] - 2026-12-10
 

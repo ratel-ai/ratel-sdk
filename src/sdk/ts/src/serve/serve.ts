@@ -12,7 +12,9 @@ import {
   type RunResponse,
   validateRunRequest,
 } from "./contract.js";
+import type { Framework } from "./framework.js";
 import { createRedactor, type Redactor } from "./redact.js";
+import { inRatelRunContainer } from "./run-container.js";
 import { runInScope } from "./scope.js";
 import { endOnSigterm } from "./sigterm.js";
 
@@ -51,12 +53,8 @@ export interface ServeOptions {
   secrets?: readonly string[];
   /** The largest request body, in bytes. Default: 10 MiB. */
   maxBodyBytes?: number;
-  /**
-   * @internal For an adapter whose framework has one SIGTERM handler of its own: does what that
-   * handler does, and resolves when it is done. {@link serve} then does not take the handler for one
-   * of the app. Give the same function for each server of the process.
-   */
-  stopFramework?: () => Promise<void>;
+  /** @internal For an adapter: what `serve` must know about its framework. */
+  framework?: Framework;
 }
 
 /** A running server of {@link serve} or {@link startServer}. */
@@ -78,13 +76,16 @@ const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
  * serve(async ({ input, params }) => agent.reply(input, params));
  * ```
  *
- * SIGTERM ends the process: the server closes, the global OpenTelemetry providers send their
- * spans, and the process exits. A run that is not complete gets no answer. When the app has its own
- * SIGTERM handler, the process ends when that handler has no more work. It takes at most 4 seconds.
+ * In a run container of Ratel, SIGTERM ends the process: the server closes, the global
+ * OpenTelemetry providers send what they have, and the process exits. A run that is not complete
+ * gets no answer. Work that a run left has 1 second. When the app has its own SIGTERM handler, the
+ * process ends when that handler has no more work. It takes at most 4 seconds. In each other process,
+ * `serve` adds no handler.
  */
 export async function serve(run: RunFn, options: ServeOptions = {}): Promise<ServeHandle> {
   const server = await startServer(run, options);
-  const release = endOnSigterm(server, options.stopFramework);
+  if (!inRatelRunContainer()) return server;
+  const release = endOnSigterm(server, options.framework);
   return {
     port: server.port,
     close: () => {
@@ -95,8 +96,8 @@ export async function serve(run: RunFn, options: ServeOptions = {}): Promise<Ser
 }
 
 /**
- * Start the server of {@link serve} with no SIGTERM handler: for tests, and for a process that
- * does other work.
+ * Start the server of {@link serve} with no SIGTERM handler in any process: for tests, and for a
+ * process that does other work.
  */
 export async function startServer(run: RunFn, options: ServeOptions = {}): Promise<ServeHandle> {
   const server = createServer(createRunHandler(run, options));

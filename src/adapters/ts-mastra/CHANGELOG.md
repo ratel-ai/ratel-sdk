@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+
+- `serve` flushes the observability of the agent's `Mastra` after each run, so the trace is sent before the container ends. It holds the answer for at most 2 seconds.
+- In a run container of Ratel, `serve` ends the process on SIGTERM when its work is done, with an `@ratel-ai/sdk` that supports it. Before, the container stayed for 5 seconds.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

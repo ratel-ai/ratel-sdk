@@ -289,7 +289,7 @@ from it to `@ratel-ai/sdk`:
 ### Run an agent image on Ratel: `@ratel-ai/sdk/serve`
 
 `@ratel-ai/sdk/serve` makes the Docker image of an agent answer the Ratel run contract
-(`protocol/sandbox/v1`). It uses Node built-ins only and never loads the native addon.
+(`protocol/sandbox/v1`). It loads Node built-ins and the OpenTelemetry API, never the native addon.
 `serve(run)` listens on `$PORT` (default 8080) on `0.0.0.0`, answers `GET /ratel/health` with 200
 and `POST /ratel/run` with `{output, toolCalls, usage?}`. It validates the request
 (`{v: 1, runId, input, params, tools, fixtures, traceparent?}`), calls
@@ -305,7 +305,11 @@ same arguments or from its model. A 429 fails the call with `simulator_budget`; 
 without the variables, `no_simulator`; other failures, `simulator_failed` (30 s, one retry). `currentRun()` gives the run id and the traceparent, and `recordUsage()` adds model usage.
 Values of the secrets in `$RATEL_SECRET_NAMES` are redacted from each response. Configuration lives in
 `ratel.yaml`, not in code: there is no `defineSandbox` and no `ratel.sandbox.ts`. A command-mode image
-needs no SDK: it reads the request on stdin and writes JSON on stdout.
+needs no SDK: it reads the request on stdin and writes JSON on stdout. In a run container of Ratel,
+`serve` ends the process on SIGTERM: it shuts down the global OpenTelemetry providers, which sends
+their spans, and exits at most 4 seconds after the signal. Send the spans of a provider that is not
+global before the run returns, or they can be lost. `startServer(run)` is the same server with no
+SIGTERM handler, for tests.
 
 ### Run a Python agent image on Ratel: `ratel_ai.serve`
 

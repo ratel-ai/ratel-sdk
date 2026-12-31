@@ -1,3 +1,4 @@
+import { awaitAllCallbacks } from "@langchain/core/callbacks/promises";
 import type { StructuredTool } from "@langchain/core/tools";
 import { toJsonSchema } from "@langchain/core/utils/json_schema";
 import {
@@ -122,7 +123,7 @@ export type LangGraphServeOptions = AgentRunOptions & ServeOptions;
  * Serve a compiled LangGraph graph on Ratel's run contract: the entry point of the agent's
  * image. Each run invokes the graph with the run's messages; the output is the content of the
  * graph's last message. The graph's tools take the run's modes through {@link withRatel}. `fakes`
- * answer the tools in mode `simulated`.
+ * answer the tools in mode `simulated`. The traces of LangSmith leave after each run.
  */
 export function serve(
   graph: MessagesGraph,
@@ -131,16 +132,19 @@ export function serve(
   if (graph === null || typeof graph?.invoke !== "function") {
     throw new TypeError("ratel: serve() takes a compiled graph: an object with invoke().");
   }
-  return serveAgent(async (call) => {
-    // The graph and its tools were built before the run: a description the run sets cannot
-    // reach the model, so the run fails before any tool runs.
-    refuseOutsideDescriptions();
-    const state = (await graph.invoke({ messages: call.messages })) as { messages?: unknown[] };
-    const messages = Array.isArray(state?.messages) ? state.messages : [];
-    recordGraphUsage(messages.slice(call.messages.length));
-    const last = messages.at(-1) as { content?: unknown } | undefined;
-    return last?.content ?? state;
-  }, options);
+  return serveAgent(
+    async (call) => {
+      // The graph and its tools were built before the run: a description the run sets cannot
+      // reach the model, so the run fails before any tool runs.
+      refuseOutsideDescriptions();
+      const state = (await graph.invoke({ messages: call.messages })) as { messages?: unknown[] };
+      const messages = Array.isArray(state?.messages) ? state.messages : [];
+      recordGraphUsage(messages.slice(call.messages.length));
+      const last = messages.at(-1) as { content?: unknown } | undefined;
+      return last?.content ?? state;
+    },
+    { ...options, framework: { flush: awaitAllCallbacks } },
+  );
 }
 
 // The tokens of the model calls of a run: the usage of each new AI message.

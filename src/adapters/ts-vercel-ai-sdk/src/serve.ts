@@ -64,7 +64,7 @@ export function serve(agent: ServableAgent, options: AiSdkServeOptions = {}): Pr
   if (typeof agent === "function") {
     return serveAgent(
       async (call) => readResult(await agent({ ...call, messages: modelMessages(call) })),
-      rest,
+      { ...rest, framework },
     );
   }
   const settings = settingsOf(agent);
@@ -74,16 +74,22 @@ export function serve(agent: ServableAgent, options: AiSdkServeOptions = {}): Pr
     );
   }
   const catalog = name ?? agent.id;
-  return serveAgent(async (call) => {
-    // The tools are wrapped inside the run: the run's descriptions apply, and the run response
-    // lists them.
-    const tools = ratelTools(agent.tools ?? {}, aiSdkToolsMapping(), withName(catalog));
-    const runAgent = withSettings(agent, { ...settings, tools });
-    const params = settings.callOptionsSchema != null ? { options: call.params } : {};
-    const result = await runAgent.generate({ messages: modelMessages(call), ...params });
-    return readResult(result, settings.output != null);
-  }, rest);
+  return serveAgent(
+    async (call) => {
+      // The tools are wrapped inside the run: the run's descriptions apply, and the run response
+      // lists them.
+      const tools = ratelTools(agent.tools ?? {}, aiSdkToolsMapping(), withName(catalog));
+      const runAgent = withSettings(agent, { ...settings, tools });
+      const params = settings.callOptionsSchema != null ? { options: call.params } : {};
+      const result = await runAgent.generate({ messages: modelMessages(call), ...params });
+      return readResult(result, settings.output != null);
+    },
+    { ...rest, framework },
+  );
 }
+
+// The AI SDK keeps no telemetry outside the global OpenTelemetry providers.
+const framework = {};
 
 /** Options of {@link withRatel}. */
 export interface WithRatelOptions {

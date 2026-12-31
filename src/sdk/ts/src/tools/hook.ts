@@ -1,5 +1,6 @@
 import type { DeclaredToolDefinition } from "../serve/contract.js";
 import { FakeTable, fake as makeFake, type ToolFake } from "../serve/fakes.js";
+import { inRatelRunContainer } from "../serve/run-container.js";
 import { activeRun, declareRunTools } from "../serve/scope.js";
 import { simulate } from "../serve/simulate.js";
 import { ToolCallError, type ToolCallInfo, tool } from "../serve/tool.js";
@@ -281,14 +282,6 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
     typeof value === "object" &&
     typeof (value as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === "function"
   );
-}
-
-// Ratel's run container: Ratel sets `RATEL_SECRET_NAMES` (empty when there are no secrets) and
-// `RATEL_BASE_URL` in the container of each run and smoke check. A local process with only
-// `RATEL_BASE_URL` and `RATEL_API_KEY` set is not one, nor is `ratel run --local`, which never sets
-// `RATEL_BASE_URL`.
-function inRatelRunContainer(): boolean {
-  return process.env.RATEL_SECRET_NAMES !== undefined && !!process.env.RATEL_BASE_URL?.trim();
 }
 
 // The fake of one call: the one found, else Ratel's simulator inside Ratel's run container, else

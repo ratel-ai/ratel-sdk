@@ -89,7 +89,7 @@ export interface MastraServeOptions extends AgentRunOptions, ServeOptions {
  * run calls `generate` with the run's messages on a copy of the agent whose tools take the run's
  * modes and descriptions; the tools go in the agent's catalog. The output is the structured
  * `object` when the agent returns one, else its `text`. `fakes` answer the tools in mode
- * `simulated`.
+ * `simulated`. The traces of the agent's `Mastra` leave after each run.
  */
 export function serve(agent: Agent, options: MastraServeOptions = {}): Promise<ServeHandle> {
   const { agent: name, ...rest } = options;
@@ -104,7 +104,19 @@ export function serve(agent: Agent, options: MastraServeOptions = {}): Promise<S
     turn = next.catch(() => {});
     return next;
   };
-  return serveAgent((call) => inTurn(() => runOnce(agent, catalog, call)), rest);
+  return serveAgent((call) => inTurn(() => runOnce(agent, catalog, call)), {
+    ...rest,
+    framework: { flush: () => flushObservability(agent) },
+  });
+}
+
+// The exporters of Mastra send in batches, outside the global OpenTelemetry providers. An agent that
+// is not in a `Mastra` has none.
+async function flushObservability(agent: Agent): Promise<void> {
+  const mastra = agent.getMastraInstance?.() as
+    | { observability?: { flush?: () => Promise<void> } }
+    | undefined;
+  await mastra?.observability?.flush?.();
 }
 
 // One run: the agent with the run's tools answers the run's messages.

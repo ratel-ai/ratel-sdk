@@ -91,7 +91,7 @@ await serve(supportAgent, {
 });
 ```
 
-- **`serve(agent, options)`** takes a Mastra `Agent`. Each run calls `agent.generate(messages)` on a copy of the agent whose tools take the run's modes and descriptions. The output is the structured `object` when there is one, else the `text`. The agent's `name` is its name in the catalog; `{ agent: "name" }` sets another one. The run's input is `{ messages }`, `{ message }` or a string. Options: `fakes`, `agent`, `port` (default `$PORT`, else 8080), `host`.
+- **`serve(agent, options)`** takes a Mastra `Agent`. Each run calls `agent.generate(messages)` on a copy of the agent whose tools take the run's modes and descriptions. The output is the structured `object` when there is one, else the `text`. The agent's `name` is its name in the catalog; `{ agent: "name" }` sets another one. The run's input is `{ messages }`, `{ message }` or a string. Options: `fakes`, `agent`, `port` (default `$PORT`, else 8080), `host`. After each run, it flushes the observability of the agent's `Mastra`, so register the agent in the `Mastra` that has your exporters.
 - **`fake(tool, fn)`** answers a tool in mode `simulated`. `fn` gets the tool's input and returns its output, typed from the tool's `inputSchema` and `outputSchema`; a value in place of `fn` is the answer of every call. `fake("name", fn)` fakes a tool by its name.
 - **`withRatel(agent)`** returns a copy of the agent whose tools are in its Ratel catalog in production, with no fakes. The catalog goes out at the first call of one of its tools, and again when it changes.
 
