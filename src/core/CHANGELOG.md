@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+
+- Candle 0.11.1 and tokenizers 0.23 replace 0.9 and 0.21, which brings `zip` 9.7.3 (CVE-2026-115905, -115907, -115908, -115909). Candle reads a `pytorch_model.bin` checkpoint with `zip`; the affected parts (streaming reads, extraction, legacy formats) were never used.
+
 ## [0.12.0-rc.7] - 2026-11-22
 
 ### Added

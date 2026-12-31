@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+
+- pyo3 0.29 replaces 0.23 in the native module (GHSA-36hh-v3qg-5jq4). The wheels stay `abi3` for Python 3.9 and later, on the same platforms. A build from source no longer supports free-threaded Python 3.13 and PyPy 3.9 and 3.10, which no wheel covers.
+
 ## [0.1.0-rc.2] - 2026-11-22
 
 ### Changed

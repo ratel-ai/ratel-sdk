@@ -31,13 +31,13 @@ ulid = "1"
 # dep, so the SDK wheels/addons stay clean cross-platform. `hf-hub` fetches the
 # model on first use into the shared HuggingFace cache (sync `ureq` backend,
 # rustls — no OpenSSL/native-tls). See ADR-0011.
-candle-core = "0.9"
-candle-nn = "0.9"
-candle-transformers = "0.9"
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+candle-transformers = "0.11.1"
 # `fancy-regex` is the pure-Rust regex backend; `onig` pulls oniguruma (C) via
 # onig_sys, which breaks cross-compilation to aarch64-linux for the SDK
 # wheels/addons. BERT WordPiece tokenization is unaffected by the backend.
-tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
 hf-hub = { version = "0.5", default-features = false, features = ["ureq"] }
 
 # Sync HTTP client for OpenAI-compatible embedding endpoints (OpenAI, Ollama,

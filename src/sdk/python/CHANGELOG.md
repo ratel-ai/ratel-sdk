@@ -11,6 +11,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Each prompt read records the prompt version it served.** `prompts.get` emits a `ratel.prompt.read` span, as a child of the active span, with `ratel.prompt.name`, `ratel.prompt.version` (the published version as a string; absent for a fallback) and `ratel.prompt.source` (`platform` or `fallback`). Ratel Platform reads them to know the prompt version of each run. The span never holds the prompt text or the variables, and the SDK never changes the active span.
   With an older `ratel-ai-telemetry`, the SDK uses the same names.
 
+### Security
+
+- pyo3 0.29 replaces 0.23 in the native module (GHSA-36hh-v3qg-5jq4). The wheels stay `abi3` for Python 3.9 and later, on the same platforms. A build from source no longer supports free-threaded Python 3.13 and PyPy 3.9 and 3.10, which no wheel covers.
+- Candle 0.11.1 and tokenizers 0.23 replace 0.9 and 0.21, which brings `zip` 9.7.3 (CVE-2026-115905, -115907, -115908, -115909). Candle reads a `pytorch_model.bin` checkpoint with `zip`; the affected parts (streaming reads, extraction, legacy formats) were never used.
+
 ## [0.16.0] - 2026-12-09
 
 ### Added

@@ -201,7 +201,7 @@ struct EventCallbackState {
 impl NativeEventSubscription {
     /// Wait without the GIL until accepted callback work has completed.
     fn flush(&self, py: Python<'_>) {
-        py.allow_threads(|| {
+        py.detach(|| {
             let subscription = self
                 .subscription
                 .lock()
@@ -216,7 +216,7 @@ impl NativeEventSubscription {
 
     /// Stop accepting new events. Envelopes already queued still drain.
     fn unsubscribe(&self, py: Python<'_>) {
-        py.allow_threads(|| {
+        py.detach(|| {
             if let Ok(mut subscription) = self.subscription.lock()
                 && let Some(subscription) = subscription.take()
             {
@@ -229,7 +229,7 @@ impl NativeEventSubscription {
     /// Number of envelopes displaced by this subscriber's bounded queue.
     #[getter]
     fn dropped_count(&self, py: Python<'_>) -> u64 {
-        py.allow_threads(|| {
+        py.detach(|| {
             let current = self.subscription.lock().ok().and_then(|subscription| {
                 subscription
                     .as_ref()
@@ -385,7 +385,7 @@ fn dispatch_event_callbacks(
             }
         }
         let delivered = envelopes.len();
-        let _ = Python::with_gil(|py| -> PyResult<()> {
+        let _ = Python::attach(|py| -> PyResult<()> {
             let batch = PyList::empty(py);
             for envelope in envelopes {
                 let Ok(value) = pythonize::pythonize(py, &envelope) else {
@@ -579,7 +579,7 @@ fn map_artifact_build_err(e: CoreArtifactError) -> PyErr {
 }
 
 fn artifact_warm_pyerr(code: &str, message: String, missing: Option<Vec<String>>) -> PyErr {
-    Python::with_gil(|py| {
+    Python::attach(|py| {
         let err = ArtifactWarmError::new_err(message);
         let value = err.value(py);
         if let Err(attr_err) = value.setattr("code", code) {
@@ -914,7 +914,7 @@ fn active_trace_sink(
 // `weakref`: lets the SDK wrapper key a `weakref.WeakKeyDictionary` on a graph
 // instance (per-graph state, e.g. detecting mismatched `learn` values across
 // the tool and skill registries sharing one graph) without pinning it alive.
-#[pyclass(weakref)]
+#[pyclass(weakref, skip_from_py_object)]
 #[derive(Clone)]
 pub struct IntentGraph {
     inner: Arc<RwLock<core::IntentGraph>>,
@@ -1209,7 +1209,7 @@ impl ToolRegistry {
         let options = search_options(&method, reranker_method.as_deref(), reranker_depth)?
             .with_context(trace_event_context(context)?);
         let hits = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.inner
                     .search_with_options(&query, top_k as usize, parsed_origin, options)
             })
@@ -1268,7 +1268,7 @@ impl ToolRegistry {
     ) -> PyResult<ToolStageOne> {
         let method = parse_search_method(&method)?;
         let stage = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.inner.stage_one(
                     &query,
                     top_k as usize,
@@ -1332,7 +1332,7 @@ impl ToolRegistry {
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let context = trace_event_context(context)?;
         let hits = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.inner.search_with_method_and_context(
                     &query,
                     top_k as usize,
@@ -1358,13 +1358,13 @@ impl ToolRegistry {
     /// semantic/hybrid search only embeds the query. Private worker primitive;
     /// releases the GIL while loading models, calling HTTP, and running inference.
     fn _build_embeddings(&self, py: Python<'_>) -> PyResult<()> {
-        py.allow_threads(|| self.inner.build_embeddings())
+        py.detach(|| self.inner.build_embeddings())
             .map_err(map_embedder_err)
     }
 
     /// Recompute the complete tool embedding cache without holding the GIL.
     fn _rebuild_embeddings(&self, py: Python<'_>) -> PyResult<()> {
-        py.allow_threads(|| self.inner.rebuild_embeddings())
+        py.detach(|| self.inner.rebuild_embeddings())
             .map_err(map_embedder_err)
     }
 
@@ -1372,7 +1372,7 @@ impl ToolRegistry {
     /// Releases the GIL. Does not touch the mutable dense cache.
     fn _build_embedding_artifact<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let bytes = py
-            .allow_threads(|| self.inner.build_embedding_artifact())
+            .detach(|| self.inner.build_embedding_artifact())
             .map_err(map_artifact_build_err)?;
         Ok(PyBytes::new(py, &bytes))
     }
@@ -1386,7 +1386,7 @@ impl ToolRegistry {
         on_miss: String,
     ) -> PyResult<()> {
         let policy = parse_on_artifact_miss(&on_miss)?;
-        py.allow_threads(|| self.inner.warm_embeddings_from_artifact(&bytes, policy))
+        py.detach(|| self.inner.warm_embeddings_from_artifact(&bytes, policy))
             .map_err(map_artifact_warm_err)
     }
 
@@ -1394,7 +1394,7 @@ impl ToolRegistry {
     /// its centroids. GIL-releasing worker; the Python facade wraps it as
     /// `rebuild_intent_graph`.
     fn _rebuild_intent_graph(&self, py: Python<'_>) -> PyResult<()> {
-        py.allow_threads(|| self.inner.rebuild_intent_graph())
+        py.detach(|| self.inner.rebuild_intent_graph())
             .map_err(map_embedder_err)
     }
 
@@ -1421,7 +1421,7 @@ impl ToolRegistry {
         )?;
         let envelopes = parse_trace_log(jsonl)?;
         let graph = py
-            .allow_threads(|| self.inner.build_intent_graph(envelopes, policy))
+            .detach(|| self.inner.build_intent_graph(envelopes, policy))
             .map_err(map_embedder_err)?;
         serde_json::to_string(&graph).map_err(|e| PyValueError::new_err(e.to_string()))
     }
@@ -1940,7 +1940,7 @@ impl SkillRegistry {
     ) -> PyResult<SkillStageOne> {
         let method = parse_search_method(&method)?;
         let stage = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.inner.stage_one(
                     &query,
                     top_k as usize,
@@ -2002,7 +2002,7 @@ impl SkillRegistry {
         let options = search_options(&method, reranker_method.as_deref(), reranker_depth)?
             .with_context(trace_event_context(context)?);
         let hits = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.inner
                     .search_with_options(&query, top_k as usize, parsed_origin, options)
             })
@@ -2036,7 +2036,7 @@ impl SkillRegistry {
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let context = trace_event_context(context)?;
         let hits = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.inner.search_with_method_and_context(
                     &query,
                     top_k as usize,
@@ -2060,20 +2060,20 @@ impl SkillRegistry {
 
     /// See [`ToolRegistry::_build_embeddings`].
     fn _build_embeddings(&self, py: Python<'_>) -> PyResult<()> {
-        py.allow_threads(|| self.inner.build_embeddings())
+        py.detach(|| self.inner.build_embeddings())
             .map_err(map_embedder_err)
     }
 
     /// Recompute the complete skill embedding cache without holding the GIL.
     fn _rebuild_embeddings(&self, py: Python<'_>) -> PyResult<()> {
-        py.allow_threads(|| self.inner.rebuild_embeddings())
+        py.detach(|| self.inner.rebuild_embeddings())
             .map_err(map_embedder_err)
     }
 
     /// See [`ToolRegistry::_build_embedding_artifact`].
     fn _build_embedding_artifact<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let bytes = py
-            .allow_threads(|| self.inner.build_embedding_artifact())
+            .detach(|| self.inner.build_embedding_artifact())
             .map_err(map_artifact_build_err)?;
         Ok(PyBytes::new(py, &bytes))
     }
@@ -2086,7 +2086,7 @@ impl SkillRegistry {
         on_miss: String,
     ) -> PyResult<()> {
         let policy = parse_on_artifact_miss(&on_miss)?;
-        py.allow_threads(|| self.inner.warm_embeddings_from_artifact(&bytes, policy))
+        py.detach(|| self.inner.warm_embeddings_from_artifact(&bytes, policy))
             .map_err(map_artifact_warm_err)
     }
 
@@ -2094,7 +2094,7 @@ impl SkillRegistry {
     /// its centroids. GIL-releasing worker; the Python facade wraps it as
     /// `rebuild_intent_graph`.
     fn _rebuild_intent_graph(&self, py: Python<'_>) -> PyResult<()> {
-        py.allow_threads(|| self.inner.rebuild_intent_graph())
+        py.detach(|| self.inner.rebuild_intent_graph())
             .map_err(map_embedder_err)
     }
 
@@ -2518,7 +2518,7 @@ impl FactRegistry {
             .parse::<core::SearchMethod>()
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let hits = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.inner
                     .search_with_method(&query, top_k as usize, parsed_origin, parsed_method)
             })
@@ -2534,13 +2534,13 @@ impl FactRegistry {
 
     /// See [`ToolRegistry::_build_embeddings`].
     fn _build_embeddings(&self, py: Python<'_>) -> PyResult<()> {
-        py.allow_threads(|| self.inner.build_embeddings())
+        py.detach(|| self.inner.build_embeddings())
             .map_err(map_embedder_err)
     }
 
     /// Recompute the complete fact embedding cache without holding the GIL.
     fn _rebuild_embeddings(&self, py: Python<'_>) -> PyResult<()> {
-        py.allow_threads(|| self.inner.rebuild_embeddings())
+        py.detach(|| self.inner.rebuild_embeddings())
             .map_err(map_embedder_err)
     }
 
@@ -2615,7 +2615,9 @@ impl FactRegistry {
     }
 }
 
-#[pymodule]
+// `gil_used`: a free-threaded interpreter keeps its GIL for this module. pyo3 0.28 made
+// the opposite the default, and nobody has audited this binding for it.
+#[pymodule(gil_used = true)]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NativeEventSubscription>()?;
     m.add_class::<ToolRegistry>()?;
