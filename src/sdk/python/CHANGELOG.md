@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Security
 
 - pyo3 0.29 replaces 0.23 in the native module (GHSA-36hh-v3qg-5jq4). The wheels stay `abi3` for Python 3.9 and later, on the same platforms. A build from source no longer supports free-threaded Python 3.13 and PyPy 3.9 and 3.10, which no wheel covers.
-- Candle 0.11.1 and tokenizers 0.23 replace 0.9 and 0.21, which brings `zip` 9.7.3 (CVE-2026-115905, -115907, -115908, -115909). Candle reads a `pytorch_model.bin` checkpoint with `zip`; the affected parts (streaming reads, extraction, legacy formats) were never used.
+- Candle 0.11.1 and tokenizers 0.23 replace 0.9 and 0.21, which brings `zip` 9.7.3 (CVE-2026-115905, -115907, -115908, -115909). Candle reads a `pytorch_model.bin` checkpoint with `zip`; the affected parts (streaming reads, extraction, legacy formats) were never used. A build from source on x86-64 now needs Rust 1.94 or later (was 1.88), because Candle does; arm64 stays at 1.88. The wheels need no Rust.
 
 ## [0.16.0] - 2026-12-09
 
