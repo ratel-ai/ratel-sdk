@@ -10,6 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - **Each prompt read records the prompt version it served.** `prompts.get` emits a `ratel.prompt.read` span, as a child of the active span, with `ratel.prompt.name`, `ratel.prompt.version` (the published version as a string; absent for a fallback) and `ratel.prompt.source` (`platform` or `fallback`). Ratel Platform reads them to know the prompt version of each run. The span never holds the prompt text or the variables, and the SDK never changes the active span.
   With an older `@ratel-ai/telemetry`, the SDK uses the same names.
+- **`startServer(run)` in `@ratel-ai/sdk/serve`**: the server of `serve` with no SIGTERM handler, for tests and for a process that does other work.
+
+### Changed
+
+- **`serve` ends the process on SIGTERM.** It closes the server, shuts down the global OpenTelemetry providers so that they send their spans, and exits. Before, Node as process 1 of a container ignored the signal, and the container ended with SIGKILL after 5 seconds. A run that is not complete gets no answer, as in the Python `serve`. A SIGTERM handler of the app also runs, and the process ends when it has no more work, at most 4 seconds after the signal. The `serve` of each framework adapter does the same.
+- `close()` of a server of `serve` can be called more than once.
 
 ## [0.17.0] - 2026-12-09
 

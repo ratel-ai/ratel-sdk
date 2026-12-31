@@ -1862,7 +1862,7 @@ package's tests read its vectors, which the platform's tests read too.
 Ratel runs the Docker image of an agent and sends one request for each run
 ([`protocol/sandbox/v1`](../../../protocol/sandbox/v1/README.md)). `serve(run)` makes the image
 answer the contract: `GET /ratel/health` and `POST /ratel/run` on `$PORT` (default 8080). The subpath
-uses Node built-ins only and never loads the native addon.
+loads Node built-ins and the OpenTelemetry API, and never the native addon.
 
 An agent built on a framework uses the `serve(agent, { fakes })` of its framework's package instead
 (`@ratel-ai/vercel-ai-sdk`, `@ratel-ai/mastra`, `@ratel-ai/openai-agents`, `@ratel-ai/langgraph`,
@@ -1893,6 +1893,14 @@ not retried. A `fake` now gets a
 second argument, `{ name }`: a fake that takes an optional second parameter of its own reads it. An invalid request answers 400 and a thrown error answers 500, with
 `{"error": {"code", "message"}}`. `currentRun()` gives the run id and the W3C `traceparent`, and
 `recordUsage({inputTokens, outputTokens, costUsd})` adds model usage to the response.
+
+Ratel stops the container after the answer. On SIGTERM, `serve` closes the server, shuts down the
+global OpenTelemetry providers so that they send their spans, and ends the process. A run that is not
+complete gets no answer. When your app has its own SIGTERM handler, the process ends when that
+handler has no more work: close your connections in it. If the handler calls `process.exit()`, send
+your spans before that call. The process ends at most 4 seconds after SIGTERM. A provider that is not
+global is yours to flush. `startServer(run)` starts the same server with no SIGTERM handler, for tests
+and for a process that does other work.
 
 ### The core of `serve(agent)` (`@ratel-ai/sdk/tools`)
 

@@ -14,6 +14,7 @@ import {
 } from "./contract.js";
 import { createRedactor, type Redactor } from "./redact.js";
 import { runInScope } from "./scope.js";
+import { endOnSigterm } from "./sigterm.js";
 
 /** What {@link serve} gives to the run function of the agent. */
 export interface RunArgs {
@@ -50,13 +51,19 @@ export interface ServeOptions {
   secrets?: readonly string[];
   /** The largest request body, in bytes. Default: 10 MiB. */
   maxBodyBytes?: number;
+  /**
+   * @internal For an adapter whose framework has one SIGTERM handler of its own: does what that
+   * handler does, and resolves when it is done. {@link serve} then does not take the handler for one
+   * of the app. Give the same function for each server of the process.
+   */
+  stopFramework?: () => Promise<void>;
 }
 
-/** A running server of {@link serve}. */
+/** A running server of {@link serve} or {@link startServer}. */
 export interface ServeHandle {
   /** The port that the server listens on. */
   readonly port: number;
-  /** Stop the server and close its connections. */
+  /** Stop the server and close its connections. A second call does nothing more. */
   close(): Promise<void>;
 }
 
@@ -70,8 +77,28 @@ const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
  * ```ts
  * serve(async ({ input, params }) => agent.reply(input, params));
  * ```
+ *
+ * SIGTERM ends the process: the server closes, the global OpenTelemetry providers send their
+ * spans, and the process exits. A run that is not complete gets no answer. When the app has its own
+ * SIGTERM handler, the process ends when that handler has no more work. It takes at most 4 seconds.
  */
 export async function serve(run: RunFn, options: ServeOptions = {}): Promise<ServeHandle> {
+  const server = await startServer(run, options);
+  const release = endOnSigterm(server, options.stopFramework);
+  return {
+    port: server.port,
+    close: () => {
+      release();
+      return server.close();
+    },
+  };
+}
+
+/**
+ * Start the server of {@link serve} with no SIGTERM handler: for tests, and for a process that
+ * does other work.
+ */
+export async function startServer(run: RunFn, options: ServeOptions = {}): Promise<ServeHandle> {
   const server = createServer(createRunHandler(run, options));
   const port = options.port ?? portFromEnv();
   await new Promise<void>((resolve, reject) => {
@@ -81,13 +108,16 @@ export async function serve(run: RunFn, options: ServeOptions = {}): Promise<Ser
       resolve();
     });
   });
+  let closed: Promise<void> | undefined;
   return {
     port: (server.address() as AddressInfo).port,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
+    close: () => {
+      closed ??= new Promise<void>((resolve, reject) => {
         server.closeAllConnections();
         server.close((error) => (error ? reject(error) : resolve()));
-      }),
+      });
+      return closed;
+    },
   };
 }
 

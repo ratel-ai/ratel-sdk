@@ -31,7 +31,7 @@ CMD ["./node_modules/.bin/ratel-eve"]
 ```
 
 `ratel-eve` starts `eve start` on a private port and answers the Ratel run contract
-(`protocol/sandbox/v1`) on `$PORT`. If eve stops, the container stops too. Each run is one eve session:
+(`protocol/sandbox/v1`) on `$PORT`. If eve stops, the container stops too. On SIGTERM, eve sends its spans, then the container ends. Each run is one eve session:
 
 - The input is a string, `{ "message": "..." }` or `{ "messages": [...] }` with one user message
   (a session starts from one message, so a history fails with `invalid_input`). The output is

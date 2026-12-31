@@ -24,6 +24,9 @@ The container listens on `$PORT` (`run.port`, default 8080) on all interfaces.
 - `POST /ratel/run` takes a `run-request` and answers 200 with a `run-response`.
   An invalid request answers 400 with an `error`. A failed run answers 500 with an `error`.
 
+After the answer, Ratel sends SIGTERM to the container. The container has 5 seconds to end, then
+Ratel sends SIGKILL. The server sends its spans and ends the process as soon as they are sent.
+
 ## Command mode
 
 `run.mode: command` with `run.command` (exec form). Ratel starts the container with the
