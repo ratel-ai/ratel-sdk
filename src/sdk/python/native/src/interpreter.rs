@@ -1,0 +1,56 @@
+//! Keeps the module in one interpreter per process. Its static data (the Python
+//! types and the callback threads) is shared, so a subinterpreter could get the
+//! objects of another one. pyo3 did this check itself until 0.23.
+
+use pyo3::prelude::*;
+
+/// Fail with `ImportError` when another interpreter of this process loaded the module.
+#[cfg(all(
+    Py_3_9,
+    not(any(PyPy, GraalPy)),
+    not(all(windows, Py_LIMITED_API, not(Py_3_10)))
+))]
+pub fn refuse_second_interpreter(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    // An interpreter ID is never negative.
+    static FIRST: AtomicI64 = AtomicI64::new(-1);
+
+    // SAFETY: `module` proves that this thread is attached to an interpreter.
+    let current =
+        unsafe { pyo3::ffi::PyInterpreterState_GetID(pyo3::ffi::PyInterpreterState_Get()) };
+    if current < 0 {
+        return Err(PyErr::fetch(module.py()));
+    }
+    match FIRST.compare_exchange(-1, current, Ordering::SeqCst, Ordering::SeqCst) {
+        Err(first) if first != current => Err(refusal(module)),
+        _ => Ok(()),
+    }
+}
+
+/// The stable ABI of Python 3.9 on Windows has no interpreter ID: allow one load per process.
+#[cfg(all(windows, Py_LIMITED_API, not(Py_3_10)))]
+pub fn refuse_second_interpreter(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static LOADED: AtomicBool = AtomicBool::new(false);
+
+    if LOADED.swap(true, Ordering::SeqCst) {
+        return Err(refusal(module));
+    }
+    Ok(())
+}
+
+/// PyPy and GraalPy have no subinterpreters.
+#[cfg(any(PyPy, GraalPy))]
+pub fn refuse_second_interpreter(_module: &Bound<'_, PyModule>) -> PyResult<()> {
+    Ok(())
+}
+
+#[cfg(not(any(PyPy, GraalPy)))]
+fn refusal(module: &Bound<'_, PyModule>) -> PyErr {
+    let name = module.name().map(|n| n.to_string()).unwrap_or_default();
+    pyo3::exceptions::PyImportError::new_err(format!(
+        "{name} does not support subinterpreters: this process already loaded it"
+    ))
+}

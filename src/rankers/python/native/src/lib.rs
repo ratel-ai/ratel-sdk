@@ -2,6 +2,8 @@
 //! `ratel-ai-rankers-plugin` (ADR-0028). One class serves every vendor; the
 //! Python plugins wrap its `rank` into retrieve/rerank functions.
 
+mod interpreter;
+
 use pyo3::create_exception;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -113,6 +115,7 @@ fn vendors() -> Vec<&'static str> {
 // the opposite the default, and nobody has audited this binding for it.
 #[pymodule(gil_used = true)]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    interpreter::refuse_second_interpreter(m)?;
     m.add("RankerError", m.py().get_type::<RankerError>())?;
     m.add_class::<ChoiceRanker>()?;
     m.add_function(wrap_pyfunction!(vendors, m)?)?;

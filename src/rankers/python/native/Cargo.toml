@@ -17,6 +17,9 @@ doctest = false
 pyo3 = { version = "0.29", features = ["abi3-py39"] }
 ratel-ai-rankers = { workspace = true }
 
+[build-dependencies]
+pyo3-build-config = "0.29"
+
 [features]
 # Enabled by maturin for wheels so the cdylib does not link libpython.
 extension-module = ["pyo3/extension-module"]

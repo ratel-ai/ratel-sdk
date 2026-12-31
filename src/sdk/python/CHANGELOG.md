@@ -11,10 +11,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Each prompt read records the prompt version it served.** `prompts.get` emits a `ratel.prompt.read` span, as a child of the active span, with `ratel.prompt.name`, `ratel.prompt.version` (the published version as a string; absent for a fallback) and `ratel.prompt.source` (`platform` or `fallback`). Ratel Platform reads them to know the prompt version of each run. The span never holds the prompt text or the variables, and the SDK never changes the active span.
   With an older `ratel-ai-telemetry`, the SDK uses the same names.
 
+### Changed
+
+- pyo3 0.29 replaces 0.23 in the native module. Scanners report 0.23.5 for GHSA-36hh-v3qg-5jq4, but that defect came with 0.24.0, so earlier versions of this package do not have it. The wheels stay `abi3` for Python 3.9 and later, on the same platforms. A build from source no longer supports free-threaded Python 3.13 and PyPy 3.9 and 3.10, which no wheel covers.
+- The `TypeError` for an argument of the wrong type no longer starts with `argument '<name>':`. On Python 3.11 and later, the name is in a note of the exception (`while processing '<name>'`); on earlier versions it is absent. The error types are the same.
+
 ### Security
 
-- pyo3 0.29 replaces 0.23 in the native module (GHSA-36hh-v3qg-5jq4). The wheels stay `abi3` for Python 3.9 and later, on the same platforms. A build from source no longer supports free-threaded Python 3.13 and PyPy 3.9 and 3.10, which no wheel covers.
-- Candle 0.11.1 and tokenizers 0.23 replace 0.9 and 0.21, which brings `zip` 9.7.3 (CVE-2026-115905, -115907, -115908, -115909). Candle reads a `pytorch_model.bin` checkpoint with `zip`; the affected parts (streaming reads, extraction, legacy formats) were never used. A build from source on x86-64 now needs Rust 1.94 or later (was 1.88), because Candle does; arm64 stays at 1.88. The wheels need no Rust.
+- Candle 0.11.1 and tokenizers 0.23 replace 0.9 and 0.21, which brings `zip` 9.7.3 (CVE-2026-115905, -115907, -115908, -115909). Candle reads a `pytorch_model.bin` checkpoint with `zip`; the affected parts (streaming reads, extraction, legacy formats) were never used. A build from source now needs Rust 1.94 or later (was 1.88), because Candle does. The wheels need no Rust.
 
 ## [0.16.0] - 2026-12-09
 

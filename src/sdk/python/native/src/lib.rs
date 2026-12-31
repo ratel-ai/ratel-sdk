@@ -10,6 +10,8 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread;
 use std::time::Duration;
 
+mod interpreter;
+
 use pyo3::create_exception;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -2619,6 +2621,7 @@ impl FactRegistry {
 // the opposite the default, and nobody has audited this binding for it.
 #[pymodule(gil_used = true)]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    interpreter::refuse_second_interpreter(m)?;
     m.add_class::<NativeEventSubscription>()?;
     m.add_class::<ToolRegistry>()?;
     m.add_class::<IntentGraph>()?;

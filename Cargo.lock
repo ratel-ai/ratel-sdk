@@ -1775,6 +1775,7 @@ name = "ratel-rankers-python-native"
 version = "0.1.0-rc.2"
 dependencies = [
  "pyo3",
+ "pyo3-build-config",
  "ratel-ai-rankers",
 ]
 
@@ -1794,6 +1795,7 @@ name = "ratel-sdk-python-native"
 version = "0.16.0"
 dependencies = [
  "pyo3",
+ "pyo3-build-config",
  "pythonize",
  "ratel-ai-core",
  "serde_json",
