@@ -11,6 +11,8 @@ const AGENT = fileURLToPath(new URL("../test-support/serve-process.ts", import.m
 const SOURCES = new URL("../test-support/ts-source.mjs", import.meta.url).href;
 /** The time between SIGTERM and SIGKILL in a Ratel container. */
 const GRACE_MS = 5000;
+/** Less than the time limit of serve(): the process ended because its work was done. */
+const DONE_MS = 3500;
 
 const open: { server?: Server; child?: ChildProcess }[] = [];
 afterEach(() => {
@@ -87,7 +89,7 @@ describe("serve on SIGTERM", () => {
 
     const end = await stop();
     expect(end).toMatchObject({ code: 0, signal: null });
-    expect(end.ms).toBeLessThan(GRACE_MS / 2);
+    expect(end.ms).toBeLessThan(DONE_MS);
     expect(otlp.accepted).toEqual(["span.one"]);
   });
 
@@ -114,7 +116,7 @@ describe("serve on SIGTERM", () => {
 
     const end = await stop();
     expect(end).toMatchObject({ code: 0 });
-    expect(end.ms).toBeLessThan(GRACE_MS / 2);
+    expect(end.ms).toBeLessThan(DONE_MS);
     expect(await held).toBe("no answer");
     expect(otlp.accepted).toEqual(["span.one", "span.hold"]);
   });

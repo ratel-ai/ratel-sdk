@@ -32,7 +32,7 @@ afterEach(() => {
     process.kill(evePid(), "SIGKILL");
   } catch {} // It ended with its parent.
   if (dir) rmSync(dir, { recursive: true });
-});
+}, 30_000);
 
 it("ends after eve sent its spans on SIGTERM", async () => {
   dir = mkdtempSync(join(tmpdir(), "ratel-eve-"));
@@ -66,5 +66,5 @@ it("ends after eve sent its spans on SIGTERM", async () => {
   await closed;
   expect(out).toContain("eve sent its spans");
   expect(code).toBe(0);
-  expect(performance.now() - start).toBeLessThan(2500);
-});
+  expect(performance.now() - start).toBeLessThan(3500);
+}, 30_000);

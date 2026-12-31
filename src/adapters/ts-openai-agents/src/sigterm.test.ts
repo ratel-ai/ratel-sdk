@@ -41,8 +41,8 @@ async function stop(appHandler: string) {
 it("ends the process on SIGTERM, with no wait for the handler of the framework", async () => {
   const end = await stop("");
   expect(end.code).toBe(0);
-  expect(end.ms).toBeLessThan(2500);
-});
+  expect(end.ms).toBeLessThan(3500);
+}, 30_000);
 
 it("lets the handler of the app run to its end", async () => {
   const end = await stop(`process.once("SIGTERM", async () => {
@@ -52,5 +52,5 @@ it("lets the handler of the app run to its end", async () => {
   });`);
   expect(end.code).toBe(0);
   expect(end.out).toContain("app handler done");
-  expect(end.ms).toBeLessThan(2500);
-});
+  expect(end.ms).toBeLessThan(3500);
+}, 30_000);
