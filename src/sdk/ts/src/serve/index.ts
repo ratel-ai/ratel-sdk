@@ -1,6 +1,7 @@
 /**
  * `@ratel-ai/sdk/serve`: make the Docker image of an agent answer the Ratel run contract
- * (`protocol/sandbox/v1`). Node built-ins only: it never loads the native addon.
+ * (`protocol/sandbox/v1`). It loads Node built-ins and the OpenTelemetry API, never
+ * the native addon.
  *
  * ```ts
  * import { serve, simulate, tool } from "@ratel-ai/sdk/serve";
@@ -43,6 +44,7 @@ export {
   type ServeHandle,
   type ServeOptions,
   serve,
+  startServer,
 } from "./serve.js";
 export { type SimulateOptions, simulate } from "./simulate.js";
 export { ToolCallError, type ToolCallInfo, type ToolHandlers, tool } from "./tool.js";

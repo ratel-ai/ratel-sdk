@@ -1862,7 +1862,7 @@ package's tests read its vectors, which the platform's tests read too.
 Ratel runs the Docker image of an agent and sends one request for each run
 ([`protocol/sandbox/v1`](../../../protocol/sandbox/v1/README.md)). `serve(run)` makes the image
 answer the contract: `GET /ratel/health` and `POST /ratel/run` on `$PORT` (default 8080). The subpath
-uses Node built-ins only and never loads the native addon.
+loads Node built-ins and the OpenTelemetry API, and never the native addon.
 
 An agent built on a framework uses the `serve(agent, { fakes })` of its framework's package instead
 (`@ratel-ai/vercel-ai-sdk`, `@ratel-ai/mastra`, `@ratel-ai/openai-agents`, `@ratel-ai/langgraph`,
@@ -1893,6 +1893,26 @@ not retried. A `fake` now gets a
 second argument, `{ name }`: a fake that takes an optional second parameter of its own reads it. An invalid request answers 400 and a thrown error answers 500, with
 `{"error": {"code", "message"}}`. `currentRun()` gives the run id and the W3C `traceparent`, and
 `recordUsage({inputTokens, outputTokens, costUsd})` adds model usage to the response.
+
+Ratel stops the container when a run ends. In a run container (`RATEL_SECRET_NAMES` defined, also when
+empty, and `RATEL_BASE_URL` set), `serve` ends the process on SIGTERM as soon as its work is done, and
+at most 4 seconds after the signal:
+
+- The server closes. A run that is not complete gets no answer.
+- The global OpenTelemetry tracer, logger and meter providers are shut down, so they send what they
+  have.
+- Work that a run left, such as a write after the answer, has 1 second. An open handle, such as a
+  database pool, also takes this second: close it in a SIGTERM handler.
+- When your app has its own SIGTERM handler, the process ends when that handler has no more work. If
+  the handler calls `process.exit()`, send your spans before that call.
+
+**The spans of a provider that is not global can be lost.** `serve` cannot find a tracer provider that
+your app keeps private, nor the exporters of a framework, such as those of Mastra. Send their spans
+before the run returns, or in a SIGTERM handler: `process.once("SIGTERM", () => provider.forceFlush())`.
+The `serve(agent)` of each framework package sends the telemetry of its framework for you.
+
+In each other process, `serve` adds no handler. `startServer(run)` starts the same server and never
+adds one: use it in tests.
 
 ### The core of `serve(agent)` (`@ratel-ai/sdk/tools`)
 

@@ -27,13 +27,13 @@ export type { DeclaredToolDefinition } from "../serve/contract.js";
 export { fake, isToolFake, type ToolFake } from "../serve/fakes.js";
 export { recordUsage } from "../serve/scope.js";
 export type { ServeHandle, ServeOptions } from "../serve/serve.js";
+export { flushTelemetry } from "../serve/telemetry.js";
 export { GET_SKILL_CONTENT_ID } from "../skill-tools.js";
 export {
   type AgentCall,
   type AgentMessage,
   type AgentRunOptions,
   agentRun,
-  flushTelemetry,
   messagesOf,
   serveAgent,
 } from "./agent.js";

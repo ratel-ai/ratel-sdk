@@ -12,8 +12,11 @@ import {
   type RunResponse,
   validateRunRequest,
 } from "./contract.js";
+import type { Framework } from "./framework.js";
 import { createRedactor, type Redactor } from "./redact.js";
+import { inRatelRunContainer } from "./run-container.js";
 import { runInScope } from "./scope.js";
+import { endOnSigterm } from "./sigterm.js";
 
 /** What {@link serve} gives to the run function of the agent. */
 export interface RunArgs {
@@ -50,13 +53,15 @@ export interface ServeOptions {
   secrets?: readonly string[];
   /** The largest request body, in bytes. Default: 10 MiB. */
   maxBodyBytes?: number;
+  /** @internal For an adapter: what `serve` must know about its framework. */
+  framework?: Framework;
 }
 
-/** A running server of {@link serve}. */
+/** A running server of {@link serve} or {@link startServer}. */
 export interface ServeHandle {
   /** The port that the server listens on. */
   readonly port: number;
-  /** Stop the server and close its connections. */
+  /** Stop the server and close its connections. A second call does nothing more. */
   close(): Promise<void>;
 }
 
@@ -70,8 +75,31 @@ const DEFAULT_MAX_BODY = 10 * 1024 * 1024;
  * ```ts
  * serve(async ({ input, params }) => agent.reply(input, params));
  * ```
+ *
+ * In a run container of Ratel, SIGTERM ends the process: the server closes, the global
+ * OpenTelemetry providers send what they have, and the process exits. A run that is not complete
+ * gets no answer. Work that a run left has 1 second. When the app has its own SIGTERM handler, the
+ * process ends when that handler has no more work. It takes at most 4 seconds. In each other process,
+ * `serve` adds no handler.
  */
 export async function serve(run: RunFn, options: ServeOptions = {}): Promise<ServeHandle> {
+  const server = await startServer(run, options);
+  if (!inRatelRunContainer()) return server;
+  const release = endOnSigterm(server, options.framework);
+  return {
+    port: server.port,
+    close: () => {
+      release();
+      return server.close();
+    },
+  };
+}
+
+/**
+ * Start the server of {@link serve} with no SIGTERM handler in any process: for tests, and for a
+ * process that does other work.
+ */
+export async function startServer(run: RunFn, options: ServeOptions = {}): Promise<ServeHandle> {
   const server = createServer(createRunHandler(run, options));
   const port = options.port ?? portFromEnv();
   await new Promise<void>((resolve, reject) => {
@@ -81,13 +109,16 @@ export async function serve(run: RunFn, options: ServeOptions = {}): Promise<Ser
       resolve();
     });
   });
+  let closed: Promise<void> | undefined;
   return {
     port: (server.address() as AddressInfo).port,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
+    close: () => {
+      closed ??= new Promise<void>((resolve, reject) => {
         server.closeAllConnections();
         server.close((error) => (error ? reject(error) : resolve()));
-      }),
+      });
+      return closed;
+    },
   };
 }
 

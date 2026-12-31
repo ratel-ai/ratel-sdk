@@ -109,19 +109,23 @@ export function serve(
 ): Promise<ServeHandle> {
   const { agent: name, ...rest } = options;
   const served = onRatel(agent, catalogName(agent, name));
-  return serveAgent(async (call) => {
-    const result = await run(served, inputItems(call.messages) as never);
-    const usage = (
-      result as { state?: { usage?: { inputTokens?: number; outputTokens?: number } } }
-    ).state?.usage;
-    if (usage) {
-      recordUsage({
-        ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
-        ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
-      });
-    }
-    return result.finalOutput;
-  }, rest);
+  return serveAgent(
+    async (call) => {
+      const result = await run(served, inputItems(call.messages) as never);
+      const usage = (
+        result as { state?: { usage?: { inputTokens?: number; outputTokens?: number } } }
+      ).state?.usage;
+      if (usage) {
+        recordUsage({
+          ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
+          ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
+        });
+      }
+      return result.finalOutput;
+      // The core knows the trace provider of the OpenAI Agents SDK, and its SIGTERM handler.
+    },
+    { ...rest, framework: {} },
+  );
 }
 
 /** Options of {@link withRatel}. */

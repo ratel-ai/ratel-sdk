@@ -81,7 +81,8 @@ export function serve(
       );
       return outputOf(result, base.outputFormat !== undefined);
     },
-    { ...rest, fakes: byName(fakes) },
+    // Claude Code sends its own telemetry before it ends, which is before the answer.
+    { ...rest, fakes: byName(fakes), framework: {} },
   );
 }
 

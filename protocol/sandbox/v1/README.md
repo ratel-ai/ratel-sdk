@@ -24,13 +24,18 @@ The container listens on `$PORT` (`run.port`, default 8080) on all interfaces.
 - `POST /ratel/run` takes a `run-request` and answers 200 with a `run-response`.
   An invalid request answers 400 with an `error`. A failed run answers 500 with an `error`.
 
+When a run ends, Ratel sends SIGTERM to the container: after the answer, after the timeout of the
+run and after a failed health check. The container has 5 seconds to end, then Ratel sends SIGKILL.
+The server sends its spans and ends the process as soon as they are sent.
+
 ## Command mode
 
 `run.mode: command` with `run.command` (exec form). Ratel starts the container with the
 command, writes the `run-request` JSON on stdin and closes stdin. When the command exits 0,
 stdout is the answer: a JSON object with `output` is a `run-response`, and any other text is the
 output as a string. An exit code other than 0 is a failed run, and Ratel keeps stderr as the
-logs. Command mode has no tool control.
+logs. Command mode has no tool control. Ratel stops this container in the same way: a command that
+runs longer than the timeout gets SIGTERM, possibly more than one time, and SIGKILL after 5 seconds.
 
 ## Environment
 

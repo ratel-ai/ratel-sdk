@@ -1,9 +1,16 @@
-import { context, propagation, trace } from "@opentelemetry/api";
-import { logs } from "@opentelemetry/api-logs";
+import { context, propagation } from "@opentelemetry/api";
 import type { RunRequest } from "../serve/contract.js";
 import type { ToolFake } from "../serve/fakes.js";
+import { type Framework, flushFramework } from "../serve/framework.js";
 import { activeRun, useRunFakes } from "../serve/scope.js";
-import { type RunFn, type ServeHandle, type ServeOptions, serve } from "../serve/serve.js";
+import {
+  type RunFn,
+  type ServeHandle,
+  type ServeOptions,
+  serve,
+  startServer,
+} from "../serve/serve.js";
+import { flushTelemetry } from "../serve/telemetry.js";
 import { ToolCallError } from "../serve/tool.js";
 import { sendToolCatalogs } from "./catalog.js";
 
@@ -33,6 +40,8 @@ export interface AgentCall {
 export interface AgentRunOptions {
   /** The fakes of the eval entry, from `fake(tool, fn)`: each run gets them. */
   fakes?: readonly ToolFake[];
+  /** @internal For an adapter: see {@link serveAgent}. */
+  framework?: Framework;
 }
 
 /**
@@ -61,18 +70,24 @@ export function agentRun(
       refuseUnshownDescriptions();
       return output;
     } finally {
-      await flushTelemetry();
+      await Promise.all([flushTelemetry(), flushFramework(options.framework)]);
     }
   };
 }
 
-/** Serve an agent on the run contract: the core `serve()` over {@link agentRun}. */
+/**
+ * Serve an agent on the run contract: the core `serve()` over {@link agentRun}.
+ *
+ * It ends the process on SIGTERM only for an adapter that gives `framework`. An older adapter does
+ * not say where its framework keeps its telemetry, so its container keeps the full time to send it.
+ */
 export function serveAgent(
   run: (call: AgentCall) => unknown | Promise<unknown>,
   options: AgentRunOptions & ServeOptions = {},
 ): Promise<ServeHandle> {
   const { fakes, ...serveOptions } = options;
-  return serve(agentRun(run, { fakes }), serveOptions);
+  const { framework } = serveOptions;
+  return (framework ? serve : startServer)(agentRun(run, { fakes, framework }), serveOptions);
 }
 
 // A description the run sets for one of the agent's tools that the model did not see (the tool
@@ -122,18 +137,5 @@ export function messagesOf(input: unknown): AgentMessage[] {
   throw new ToolCallError(
     "invalid_input",
     "The input must be { messages: [{ role, content }] }, { message } or a string.",
-  );
-}
-
-/** Flush the global OpenTelemetry providers, when they can: a run's spans and events go out. */
-export async function flushTelemetry(): Promise<void> {
-  const providers: unknown[] = [logs.getLoggerProvider(), trace.getTracerProvider()];
-  await Promise.all(
-    providers.map(async (provider) => {
-      const target =
-        (provider as { getDelegate?: () => unknown }).getDelegate?.() ?? (provider as unknown);
-      const flush = (target as { forceFlush?: () => Promise<void> } | undefined)?.forceFlush;
-      if (typeof flush === "function") await flush.call(target).catch(() => undefined);
-    }),
   );
 }

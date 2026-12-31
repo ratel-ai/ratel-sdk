@@ -134,15 +134,20 @@ export interface EveClient {
  * - Each tool call of the turn goes in the run response with the mode that answered it.
  * - The model usage of the turn goes in the run response.
  *
+ * In a run container of Ratel, the process ends after eve on SIGTERM: eve sends its spans first.
+ *
  * The eve channel must admit the adapter: add `ratelSandbox()` to its `auth`.
  */
 export async function serve(options: ServeEveOptions = {}): Promise<ServeHandle> {
   const fakes = fakesOf(options.fakes);
   let child: ChildProcess | undefined;
+  let handle: ServeHandle | undefined;
+  let stopped: (() => Promise<void>) | undefined;
   let client = options.client;
   if (!client) {
     const started = options.url ? undefined : await startEve(options);
     child = started?.child;
+    if (child) stopped = stopWithEve(child, () => handle);
     const token = started?.token ?? process.env[TOKEN_ENV];
     const baseUrl = options.url ?? `http://127.0.0.1:${started?.port}`;
     client = await eveClient(baseUrl, token);
@@ -155,7 +160,7 @@ export async function serve(options: ServeEveOptions = {}): Promise<ServeHandle>
   }
   const eve = client;
   let agentTools: Promise<AgentTools> | undefined;
-  const handle = await serveRuns(
+  const server = await serveRuns(
     async (run) => {
       agentTools ??= toolsOf(eve).catch((error) => {
         agentTools = undefined;
@@ -169,13 +174,14 @@ export async function serve(options: ServeEveOptions = {}): Promise<ServeHandle>
       const turn = await runTurn(eve, message, stubsFor({ ...run, tools }, fakes), tools);
       return (options.output ?? defaultOutput)(turn);
     },
-    { port: options.port, host: options.host, secrets: options.secrets },
+    { port: options.port, host: options.host, secrets: options.secrets, framework: { stopped } },
   );
+  handle = server;
   return {
-    port: handle.port,
+    port: server.port,
     close: async () => {
       child?.kill("SIGTERM");
-      await handle.close();
+      await server.close();
     },
   };
 }
@@ -405,13 +411,33 @@ async function startEve(options: ServeEveOptions) {
     console.error(`ratel: eve stopped (${signal ?? `exit ${code}`}).`);
     process.exit(code || 1);
   });
+  return { child, port, token };
+}
+
+// eve sends its spans after SIGTERM, and process 1 of a container ends every other process with it.
+// So in a run container the adapter waits for eve: it returns the wait, and the core `serve()` limits
+// it.
+function stopWithEve(
+  child: ChildProcess,
+  server: () => ServeHandle | undefined,
+): (() => Promise<void>) | undefined {
+  const waits = inRatelRunContainer();
+  const ended = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
       child.kill(signal);
-      process.exit(0);
+      const running = server();
+      if (signal === "SIGINT" || !waits || !running) process.exit(0);
+      // An SDK whose serve() has no SIGTERM handler leaves the server open.
+      void ended.then(() => running.close());
     });
   }
-  return { child, port, token };
+  return waits ? () => ended : undefined;
+}
+
+// The rule of `@ratel-ai/sdk`, which does not export it.
+function inRatelRunContainer(): boolean {
+  return process.env.RATEL_SECRET_NAMES !== undefined && !!process.env.RATEL_BASE_URL?.trim();
 }
 
 function eveBin(cwd: string): string {

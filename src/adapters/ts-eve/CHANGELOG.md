@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+
+- In a run container of Ratel, the container ends after eve sent its spans on SIGTERM. Before, the adapter ended at once, and eve ended with it.
+
 ## [0.1.1] - 2026-12-10
 
 ### Changed
