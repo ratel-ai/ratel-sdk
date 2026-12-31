@@ -5,6 +5,8 @@ import sys
 
 import pytest
 
+from ratel_ai_rankers_plugin import _native
+
 # argv[1] is LOAD, which runs in the first interpreter, then in a second one.
 MAIN = """
 import sys
@@ -22,9 +24,12 @@ run(second, load)
 exec(load)
 """
 
-LOAD = """
+# By its path: the package imports `ratel_ai` first, whose own module refuses too.
+LOAD = f"""
+from importlib.util import module_from_spec, spec_from_file_location
+spec = spec_from_file_location({_native.__name__!r}, {_native.__file__!r})
 try:
-    from ratel_ai_rankers_plugin import _native
+    spec.loader.exec_module(module_from_spec(spec))
 except ImportError as error:
     print(error, flush=True)
 else:
