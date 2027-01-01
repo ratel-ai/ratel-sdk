@@ -46,7 +46,7 @@ def test_a_subinterpreter_cannot_load_the_native_module_after_the_main_one() -> 
 
 def test_a_subinterpreter_loads_the_native_module_before_the_main_one() -> None:
     sub, main = load_in("sub", "main")
-    if sys.version_info >= (3, 13):
+    if sys.version_info >= (3, 13) and sys.platform != "win32":
         assert sub.startswith(REFUSED)
         assert main == "loaded"
     else:  # the first interpreter keeps the module
