@@ -28,6 +28,8 @@ This crate owns retrieval and its local trace stream. Tool execution, MCP connec
 cargo add ratel-ai-core
 ```
 
+The crate needs Rust 1.94 or later.
+
 ## Quickstart
 
 Add this to `src/main.rs`, then run `cargo run`:

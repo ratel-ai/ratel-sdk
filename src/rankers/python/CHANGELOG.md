@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+
+- pyo3 0.29 replaces 0.23 in the native module. Scanners report 0.23.5 for GHSA-36hh-v3qg-5jq4, but that defect came with 0.24.0, so earlier versions of this package do not have it. The wheels stay `abi3` for Python 3.9 and later, on the same platforms. A build from source no longer supports free-threaded Python 3.13 and PyPy 3.9 and 3.10, which no wheel covers.
+- The `TypeError` for an argument of the wrong type no longer starts with `argument '<name>':`. On Python 3.11 and later, the name is in a note of the exception (`while processing '<name>'`); on earlier versions it is absent. The error types are the same.
+
 ## [0.1.0-rc.2] - 2026-11-22
 
 ### Changed

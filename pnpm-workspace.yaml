@@ -13,7 +13,12 @@ packages:
 
 overrides:
   cross-spawn@7: ^7.1.0
-  # CVE-2026-140009: ws before 8.23.0 (via @mastra/core). Remove when it resolves 8.23+.
-  ws@8: ^8.23.0
+  # CVE-2026-162250 to -162253: ws before 8.23.4 (via @mastra/core, openai, langsmith).
+  # Remove when they resolve 8.23.4+.
+  ws@8: ^8.23.4
+  # CVE-2026-162278: js-yaml before 3.15.3 (via gray-matter in @mastra/core) and before
+  # 4.3.3 (via @napi-rs/cli). Remove when they resolve the fixed versions.
+  js-yaml@3: ^3.15.3
+  js-yaml@4: ^4.3.3
   # CVE-2026-112942: vite before 8.1.6 (via vitest). Remove when vitest resolves 8.1.6+.
   vite@8: ^8.1.6

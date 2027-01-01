@@ -2,6 +2,8 @@
 //! `ratel-ai-rankers-plugin` (ADR-0028). One class serves every vendor; the
 //! Python plugins wrap its `rank` into retrieve/rerank functions.
 
+mod interpreter;
+
 use pyo3::create_exception;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -21,7 +23,7 @@ fn ranker_pyerr(e: &rankers::RankerError, service: &str) -> PyErr {
         rankers::RankerError::RateLimited { retry_after_secs } => *retry_after_secs,
         _ => None,
     };
-    Python::with_gil(|py| {
+    Python::attach(|py| {
         let err = PyErr::from_type(py.get_type::<RankerError>(), e.describe(service));
         let value = err.value(py);
         if let Err(attr_err) = value.setattr("code", e.code()) {
@@ -94,7 +96,7 @@ impl ChoiceRanker {
             .map(|(id, text)| rankers::Candidate { id, text })
             .collect();
         let ranked = py
-            .allow_threads(|| self.inner.rank(&query, &candidates, top_k as usize, kind))
+            .detach(|| self.inner.rank(&query, &candidates, top_k as usize, kind))
             .map_err(|e| ranker_pyerr(&e, self.inner.service()))?;
         Ok(ranked
             .into_iter()
@@ -109,8 +111,11 @@ fn vendors() -> Vec<&'static str> {
     rankers::vendors()
 }
 
-#[pymodule]
+// `gil_used`: a free-threaded interpreter keeps its GIL for this module. pyo3 0.28 made
+// the opposite the default, and nobody has audited this binding for it.
+#[pymodule(gil_used = true)]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    interpreter::refuse_second_interpreter(m)?;
     m.add("RankerError", m.py().get_type::<RankerError>())?;
     m.add_class::<ChoiceRanker>()?;
     m.add_function(wrap_pyfunction!(vendors, m)?)?;

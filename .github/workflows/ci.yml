@@ -391,6 +391,13 @@ jobs:
             'opentelemetry-sdk>=1.41,<1.42' ../../telemetry/python dist/*.whl
           .venv39/bin/python -c "import ratel_ai"
           .venv39/bin/pytest --ignore=tests/test_typing.py
+      # From Python 3.13 on, only the main interpreter may load the native module. The
+      # runs above are on older versions and do not reach that rule.
+      - name: Test the interpreter rule on Python 3.13
+        run: |
+          uv venv --python 3.13 .venv313
+          uv pip install --python .venv313 pytest pytest-asyncio ../../telemetry/python dist/*.whl
+          .venv313/bin/pytest tests/test_subinterpreter.py
       # Example wiring (pydantic-ai) — folded in here to keep one Python check row.
       # `main.py` diagnostic mode never invokes a tool, so a model-free `TestModel`
       # run is the only thing that exercises the BM25 top-K -> tool-call path in CI
@@ -478,6 +485,15 @@ jobs:
         run: .venv/bin/mypy ratel_ai_rankers_plugin
       - name: Test
         run: .venv/bin/pytest
+      # From Python 3.13 on, only the main interpreter may load the native module. The two
+      # editable installs above left their abi3 extensions in the source trees, so 3.13
+      # loads them from there and nothing compiles again.
+      - name: Test the interpreter rule on Python 3.13
+        run: |
+          uv venv --python 3.13 .venv313
+          uv pip install --python .venv313 pytest pytest-asyncio ../../telemetry/python \
+            -r ../../sdk/python/pyproject.toml
+          PYTHONPATH=.:../../sdk/python .venv313/bin/pytest tests/test_subinterpreter.py
 
   # The rankers-ts publish build (scripts/build-rankers-ts.sh) on a clean runner.
   # release.yml's publish-rankers-ts runs only on a tag (the release env admits
