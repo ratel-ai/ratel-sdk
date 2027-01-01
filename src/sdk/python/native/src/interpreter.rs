@@ -4,7 +4,8 @@
 
 use pyo3::prelude::*;
 
-/// Fail with `ImportError` when another interpreter of this process loaded the module.
+/// Fail with `ImportError` when another interpreter of this process loaded the module,
+/// and in each subinterpreter on Python 3.13 and later.
 #[cfg(all(
     Py_3_9,
     not(any(PyPy, GraalPy)),
@@ -21,6 +22,11 @@ pub fn refuse_second_interpreter(module: &Bound<'_, PyModule>) -> PyResult<()> {
         unsafe { pyo3::ffi::PyInterpreterState_GetID(pyo3::ffi::PyInterpreterState_Get()) };
     if current < 0 {
         return Err(PyErr::fetch(module.py()));
+    }
+    // The main interpreter has the ID 0. From Python 3.13 on, only that one may load the
+    // module: a subinterpreter that comes first must not block it.
+    if current != 0 && module.py().version_info() >= (3, 13) {
+        return Err(refusal(module));
     }
     match FIRST.compare_exchange(-1, current, Ordering::SeqCst, Ordering::SeqCst) {
         Err(first) if first != current => Err(refusal(module)),
@@ -51,6 +57,7 @@ pub fn refuse_second_interpreter(_module: &Bound<'_, PyModule>) -> PyResult<()> 
 fn refusal(module: &Bound<'_, PyModule>) -> PyErr {
     let name = module.name().map(|n| n.to_string()).unwrap_or_default();
     pyo3::exceptions::PyImportError::new_err(format!(
-        "{name} does not support subinterpreters: this process already loaded it"
+        "{name} does not support subinterpreters: only one interpreter of a process can load it, \
+         on Python 3.13 and later only the main one"
     ))
 }
